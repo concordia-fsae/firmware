@@ -1020,13 +1020,19 @@ def codegen(
             ],
             ["MessagePack_private.h.mako", {"nodes": [can_nodes[node]]}],
             ["MessagePack_generated.h.mako", {"nodes": [can_nodes[node]]}],
-            ["MessageUnpack_generated.c.mako", {"nodes": [can_nodes[node]]}],
+            ["RxStore_generated.c.mako", {"nodes": [can_nodes[node]]}],
+            [
+                "MessageUnpack_generated.c.mako",
+                {"nodes": [can_nodes[node]], "rust_codegen": rust_codegen},
+            ],
             ["MessageUnpack_generated.h.mako", {"nodes": [can_nodes[node]]}],
+            ["RxStore_generated.h.mako", {"nodes": [can_nodes[node]]}],
             ["YamcanShared.h.mako", {"nodes": [can_nodes[node]]}],
             [
                 "NetworkDefines_generated.h.mako",
                 {"nodes": [can_nodes[node]], "buses": can_bus_defs, "network": {}},
             ],
+            ["RxTypes_generated.h.mako", {"nodes": [can_nodes[node]]}],
             ["NetworkTypes_generated.h.mako", {"nodes": [can_nodes[node]]}],
             ["TemporaryStubbing.h.mako", {"nodes": [can_nodes[node]]}],
         ]

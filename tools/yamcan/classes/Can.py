@@ -750,9 +750,23 @@ class CanNode(CanObject):
                     signal = sources[0].signal_objs[name]
                 yield name, signal, sources
 
+    def rx_messages(self, bus):
+        return (
+            msg
+            for msg in self.received_msgs.values()
+            if (bus, msg.name) in self.rx_fields_by_source
+        )
+
+    def rx_value_fields(self, bus, msg):
+        return [
+            msg.signal_objs[name]
+            for name in msg.signals
+            if name in self.rx_fields_by_source[bus, msg.name]
+        ]
+
     def rx_message_fields(self, bus, msg):
         # Validators can change on rejected frames. A multi-source signal is
-        # owned by its latest writer. Neither belongs to an accepted-frame read.
+        # owned by its latest writer. Their signal getters use separate slots.
         return [
             field
             for name, field in msg.signal_objs.items()
@@ -760,6 +774,29 @@ class CanNode(CanObject):
             and field not in (msg.counter_sig, msg.checksum_sig)
             and len(self.rx_sources(bus, name)) == 1
         ]
+
+    def rx_value_layouts(self, bus):
+        """Return decoded value layouts and the type used by each received message."""
+        layouts = {}
+        by_shape = {}
+        value_types = {}
+
+        def members(msg, fields):
+            return tuple((field.c_type, msg.rx_name(field.name)) for field in fields)
+
+        for msg in self.rx_messages(bus):
+            fields = members(msg, self.rx_value_fields(bus, msg))
+            if fields:
+                key = (msg.rx_name(), fields)
+                if key not in by_shape:
+                    name = msg.rx_name() + "_values_S"
+                    if name in layouts:
+                        name = msg.name + "_values_S"
+                    by_shape[key] = name
+                    layouts[name] = fields
+                value_types[msg.name] = by_shape[key]
+
+        return layouts, value_types
 
     def rx_has_raw_frame(self, bus, msg):
         return msg.fault_message or (bus, msg.name) in self.bridged_rx_messages

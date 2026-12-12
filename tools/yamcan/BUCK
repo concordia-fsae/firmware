@@ -31,6 +31,18 @@ export_file(
 )
 
 export_file(
+    name = "YamcanUnpack.h",
+    src = "srcs/c/YamcanUnpack.h",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
+    name = "YamcanRxStore.h",
+    src = "srcs/c/YamcanRxStore.h",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
     name = "YamcanRx.h",
     src = "srcs/c/YamcanRx.h",
     visibility = ["PUBLIC"],
