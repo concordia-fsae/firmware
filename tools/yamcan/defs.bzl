@@ -5,17 +5,20 @@ load("//tools/uv/defs.bzl", "uv_genrule", "uv_tool")
 load("//components/vehicle_platform:platforms.bzl", "PLATFORM", "platform_output_name", "platform_target_label")
 
 _GENERATED_HEADERS = {
+    "RxTypes_generated.h": "RxTypes_generated.h",
     "NetworkTypes_generated.h": "NetworkTypes_generated.h",
-    "MessagePack_generated.h": "MessagePack_generated.h",
     "MessageUnpack_generated.h": "MessageUnpack_generated.h",
+    "MessagePack_generated.h": "MessagePack_generated.h",
+    "RxStore_generated.h": "RxStore_generated.h",
     "NetworkDefines_generated.h": "NetworkDefines_generated.h",
     "TemporaryStubbing.h": "TemporaryStubbing.h",
     "YamcanShared.h": "YamcanShared.h",
 }
 
 _GENERATED_SOURCES = [
-    "generated/MessagePack_generated.c",
     "generated/MessageUnpack_generated.c",
+    "generated/MessagePack_generated.c",
+    "generated/RxStore_generated.c",
 ]
 
 def _codegen_outs(rust_wrapper: bool = False):
@@ -23,8 +26,9 @@ def _codegen_outs(rust_wrapper: bool = False):
         key: ["generated/{}".format(val)]
         for key, val in _GENERATED_HEADERS.items()
     }
-    outs["MessagePack_generated.c"] = ["generated/MessagePack_generated.c"]
     outs["MessageUnpack_generated.c"] = ["generated/MessageUnpack_generated.c"]
+    outs["MessagePack_generated.c"] = ["generated/MessagePack_generated.c"]
+    outs["RxStore_generated.c"] = ["generated/RxStore_generated.c"]
     outs["MessagePack_private.h"] = ["generated/MessagePack_private.h"]
     outs["sources"] = _GENERATED_SOURCES
     if rust_wrapper:
@@ -78,6 +82,8 @@ def generate_c_library(
     }
     exported_headers["YamcanTypes.h"] = "//tools/yamcan:YamcanTypes.h"
     exported_headers["YamcanNetwork.h"] = "//tools/yamcan:YamcanNetwork.h"
+    exported_headers["YamcanUnpack.h"] = "//tools/yamcan:YamcanUnpack.h"
+    exported_headers["YamcanRxStore.h"] = "//tools/yamcan:YamcanRxStore.h"
     exported_headers["YamcanRx.h"] = "//tools/yamcan:YamcanRx.h"
     exported_headers["YamcanTx.h"] = "//tools/yamcan:YamcanTx.h"
     exported_headers["Yamcan.h"] = "//tools/yamcan:Yamcan.h"
@@ -92,7 +98,6 @@ def generate_c_library(
         deps = library_deps if library_deps else [],
         header_namespace = "",
         srcs = srcs + ["//tools/yamcan:YamcanShared.c"],
-        headers = {"MessagePack_private.h": codegen_target + "[MessagePack_private.h]"},
         exported_headers = exported_headers,
         **kwargs
     )
