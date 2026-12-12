@@ -52,7 +52,6 @@ def rust_pascal(name):
 <%
 bus_order = []
 bus_messages = OrderedDict()
-extern_unpacks = OrderedDict()
 forward_routes = []
 
 for node in nodes:
@@ -60,7 +59,6 @@ for node in nodes:
         if bus not in bus_messages:
             bus_messages[bus] = []
             bus_order.append(bus)
-        extern_unpacks.setdefault(bus, f"CANRX_{bus.upper()}_unpackMessage")
 
         seen_message_idents = {message["ident"] for message in bus_messages[bus]}
         for _, message in node.received_msgs.items():
@@ -116,7 +114,7 @@ use crate::rust_model_generated::{AnyMessage, Bus};
 use crate::yamcan::{
     BusDescriptor,
     BusInterfaceType,
-    CanData,
+    FrameDecodeError,
     ForwardMessage,
     ForwardPolicy,
     ForwardRoute,
@@ -126,12 +124,6 @@ use crate::yamcan::{
     ReceivedCanMessage,
     UnhandledMessage,
 };
-
-unsafe extern "C" {
-%for bus in bus_order:
-    fn ${extern_unpacks[bus]}(id: u32, msg: *const CanData);
-%endfor
-}
 
 %for route in forward_routes:
 static ${sanitize_ident(route["source_bus"] + "_" + route["dest_bus"] + "_forwarded_messages").upper()}: &[ForwardMessage] = &[
@@ -152,35 +144,58 @@ static YAMCAN_FORWARD_ROUTES: &[ForwardRoute<Bus>] = &[
 %endfor
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageKind {
 %for bus in bus_order:
-pub fn decode_${bus}_message(message: ReceivedCanMessage<Bus>) -> MessageDecodeResult<AnyMessage> {
-    let data = CanData { u8: message.data };
-    unsafe { ${extern_unpacks[bus]}(message.id, &data as *const CanData) };
+  %for msg in bus_messages[bus]:
+    ${msg["any_variant"]},
+  %endfor
+%endfor
+}
 
-    match message.id {
-    %for message in bus_messages[bus]:
-        ${message["id"]}u32 => MessageDecodeResult::Decoded(
-            AnyMessage::${message["any_variant"]}(crate::rust_model_generated::${message["struct_ident"]}::from(message))
-        ),
-    %endfor
-        _ => MessageDecodeResult::Unhandled(UnhandledMessage {
-            metadata: MessageMetadata {
-                bus: Bus::${rust_pascal(bus)},
-                name: None,
-                id: message.id,
-                len: message.len,
-            },
-            data: message.data,
+pub struct IdentifiedMessage {
+    kind: MessageKind,
+    frame: ReceivedCanMessage<Bus>,
+}
+
+pub fn identify(frame: ReceivedCanMessage<Bus>) -> Result<IdentifiedMessage, UnhandledMessage<Bus>> {
+    let kind = match (frame.bus, frame.id) {
+%for bus in bus_order:
+  %for msg in bus_messages[bus]:
+        (Bus::${rust_pascal(bus)}, ${msg["id"]}) => MessageKind::${msg["any_variant"]},
+  %endfor
+%endfor
+        _ => return Err(UnhandledMessage {
+            metadata: MessageMetadata { bus: frame.bus, name: None, id: frame.id, len: frame.len },
+            data: frame.data,
         }),
+    };
+    Ok(IdentifiedMessage { kind, frame })
+}
+
+impl IdentifiedMessage {
+    pub fn kind(&self) -> MessageKind {
+        self.kind
+    }
+
+    pub fn decode(self) -> Result<AnyMessage, FrameDecodeError> {
+        match self.kind {
+%for bus in bus_order:
+  %for msg in bus_messages[bus]:
+            MessageKind::${msg["any_variant"]} => crate::rust_model_generated::${msg["struct_ident"]}::decode_payload(self.frame).map(AnyMessage::${msg["any_variant"]}),
+  %endfor
+%endfor
+        }
     }
 }
-%endfor
 
-pub fn decode_received_message(message: ReceivedCanMessage<Bus>) -> MessageDecodeResult<AnyMessage> {
-    match message.bus {
-%for bus in bus_order:
-        Bus::${rust_pascal(bus)} => decode_${bus}_message(message),
-%endfor
+pub fn decode_received_message(frame: ReceivedCanMessage<Bus>) -> MessageDecodeResult<AnyMessage> {
+    match identify(frame) {
+        Ok(message) => match message.decode() {
+            Ok(decoded) => MessageDecodeResult::Decoded(decoded),
+            Err(error) => MessageDecodeResult::Invalid(frame, error),
+        },
+        Err(unknown) => MessageDecodeResult::Unhandled(unknown),
     }
 }
 
@@ -204,7 +219,6 @@ pub(crate) static YAMCAN_BUSES: &[BusDescriptor<Bus>] = &[
     BusDescriptor {
         name: Bus::${rust_pascal(bus)},
         interface_type: BusInterfaceType::${"Virtual" if can_bus_defs[bus].interface_type == "virtual" else "Physical"},
-        unpack: ${extern_unpacks[bus]},
     },
 %endfor
 ];
