@@ -102,7 +102,6 @@ pub struct EnumValueDescriptor {
 pub struct BusDescriptor<B: NetworkBus> {
     pub name: B,
     pub interface_type: BusInterfaceType,
-    pub unpack: unsafe extern "C" fn(u32, *const CanData),
 }
 
 #[derive(Clone, Debug)]
@@ -214,10 +213,18 @@ pub trait DecodedCanMessage {
     ) -> Option<Vec<SignalMeasurement>>;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameDecodeError {
+    MessageType,
+    Length,
+    Checksum,
+}
+
 #[derive(Clone, Debug)]
 pub enum MessageDecodeResult<M: DecodedCanMessage> {
     Decoded(M),
     Unhandled(UnhandledMessage<M::Bus>),
+    Invalid(ReceivedCanMessage<M::Bus>, FrameDecodeError),
 }
 
 pub trait NetworkDecoder {
@@ -380,6 +387,6 @@ pub fn maybe_decode<N: NetworkDecoder>(
                     members,
                 })
         }
-        MessageDecodeResult::Unhandled(_) => None,
+        MessageDecodeResult::Unhandled(_) | MessageDecodeResult::Invalid(_, _) => None,
     }
 }

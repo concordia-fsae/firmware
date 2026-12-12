@@ -81,12 +81,10 @@ bus_order = []
 bus_messages = OrderedDict()
 tx_bus_messages = OrderedDict()
 codec_bus_messages = OrderedDict()
-extern_unpacks = OrderedDict()
+frame_decoders = OrderedDict()
 extern_getters = OrderedDict()
 base_wrappers = OrderedDict()
 instance_wrappers = OrderedDict()
-base_value_wrappers = OrderedDict()
-instance_value_wrappers = OrderedDict()
 discrete_enums = OrderedDict()
 
 def codec_signal_entries(message):
@@ -155,7 +153,6 @@ for node in nodes:
             bus_order.append(bus)
         if bus not in codec_bus_messages:
             codec_bus_messages[bus] = []
-        extern_unpacks.setdefault(bus, f"CANRX_{bus.upper()}_unpackMessage")
 
         seen_message_idents = {message["ident"] for message in bus_messages[bus]}
         seen_tx_message_idents = {message["ident"] for message in tx_bus_messages.get(bus, [])}
@@ -173,11 +170,8 @@ for node in nodes:
                 continue
 
             signal_entries = []
-            for signal_name in message.signals:
-                if signal_name not in node.rx_fields_by_source[bus, message_name]:
-                    continue
-
-                signal = node.received_sigs[signal_name]
+            for signal in node.rx_value_fields(bus, message):
+                signal_name = signal.name
                 sig_suffix = signal_name.split('_', 1)[1]
                 getter_suffix = signal.name if not duplicate_msg else f"{message.node_ref.name.upper()}_{sig_suffix}"
                 rust_type, convert = rust_type_and_convert(signal)
@@ -220,24 +214,10 @@ for node in nodes:
                     },
                 )
 
-                value_wrapper_name = f"yamcan_value_{bus}_{getter_suffix}".lower()
                 field_type = f"Option<{enum_type}>" if enum_type else rust_type
-                base_value_wrappers.setdefault(
-                    value_wrapper_name,
-                    {
-                        "name": value_wrapper_name,
-                        "getter_symbol": getter_symbol,
-                        "rust_type": rust_type,
-                        "field_type": field_type,
-                        "duplicate": duplicate_msg,
-                        "enum_type": enum_type,
-                    },
-                )
-
                 if duplicate_msg:
                     node_id = message.node_ref.offset
                     getter_name = f"{base_wrapper_name}_{node_id}"
-                    value_getter_name = f"{value_wrapper_name}_{node_id}"
                     instance_wrappers.setdefault(
                         getter_name,
                         {
@@ -246,20 +226,10 @@ for node in nodes:
                             "node_id": node_id,
                         },
                     )
-                    instance_value_wrappers.setdefault(
-                        value_getter_name,
-                        {
-                            "name": value_getter_name,
-                            "base_name": value_wrapper_name,
-                            "node_id": node_id,
-                            "field_type": field_type,
-                        },
-                    )
                     sig_display = f"{message.node_ref.alias}_{sig_suffix}"
                     method_source = sig_suffix
                 else:
                     getter_name = base_wrapper_name
-                    value_getter_name = value_wrapper_name
                     sig_display = signal.name
                     method_source = signal.name
 
@@ -284,26 +254,27 @@ for node in nodes:
                         "enum_lookup_name": enum_lookup_name,
                         "enum_type": enum_type,
                         "enum_name": signal.discrete_values.name if signal.discrete_values else None,
-                        "value_getter_name": value_getter_name,
                         "field_type": field_type,
                         "kind": signal_kind,
+                        "raw_type": rust_type,
                     }
                 )
 
             message_struct_ident = f"{msg_ident}_MESSAGE"
-            message_static_ident = f"{msg_ident}_INSTANCE"
-            collect_fn_ident = f"yamcan_collect_{bus}_{sanitize_ident(msg_display)}".lower()
             any_variant = rust_pascal(f"{bus}_{msg_display}")
+            decoder = f"CANRX_{bus.upper()}_decodeFrame_{message.name}"
+            if any(field["enum_type"] for field in signal_entries):
+                decoder += "_rust"
+            frame_decoders[decoder] = signal_entries
             bus_messages[bus].append(
                 {
+                    "decoder": decoder,
                     "ident": msg_ident,
                     "name": msg_display,
                     "id": message.id,
                     "len": message.length_bytes,
                     "signals": signal_entries,
                     "struct_ident": message_struct_ident,
-                    "static_ident": message_static_ident,
-                    "collect_fn_ident": collect_fn_ident,
                     "any_variant": any_variant,
                 }
             )
@@ -385,7 +356,7 @@ use core::ffi::c_int;
 
 use crate::SignalMeasurement;
 use crate::yamcan::{
-    CanData,
+    FrameDecodeError,
     DecodedCanMessage,
     EnumValueDescriptor,
     GeneratedCanNetwork,
@@ -399,15 +370,32 @@ use crate::yamcan::{
 };
 
 unsafe extern "C" {
-%for bus in bus_order:
-    fn ${extern_unpacks[bus]}(id: u32, msg: *const CanData);
+%for decoder, fields in frame_decoders.items():
+  %if any(field["enum_type"] for field in fields):
+    fn ${decoder}(payload: *const u8, len: u8, ${", ".join(f"field{i}: *mut {f['raw_type']}" for i, f in enumerate(fields))}) -> bool;
+  %else:
+    fn ${decoder}(payload: *const u8, len: u8${f", values: *mut {decoder}_Values" if fields else ""}) -> bool;
+  %endif
 %endfor
 %for getter in extern_getters.values():
     fn ${getter["symbol"]}(val: *mut ${getter["rust_type"]}${', node_id: u8' if getter["duplicate"] else ''}) -> c_int;
 %endfor
 }
 
+%for decoder, fields in frame_decoders.items():
+  %if fields:
+#[repr(C)]
+#[derive(Default)]
+struct ${decoder}_Values {
+    %for i, field in enumerate(fields):
+    field${i}: ${field["raw_type"]},
+    %endfor
+}
+  %endif
+%endfor
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum Bus {
 %for bus in bus_order:
     ${rust_pascal(bus)},
@@ -489,26 +477,6 @@ fn ${wrapper["name"]}(out: &mut f64${', node_id: u8' if wrapper["duplicate"] els
 %for wrapper in instance_wrappers.values():
 fn ${wrapper["name"]}(out: &mut f64) -> u8 {
     ${wrapper["base_name"]}(out, ${wrapper["node_id"]}u8)
-}
-%endfor
-
-%for wrapper in base_value_wrappers.values():
-fn ${wrapper["name"]}(${ 'node_id: u8' if wrapper["duplicate"] else ''}) -> ${wrapper["field_type"]} {
-    let mut val: ${wrapper["rust_type"]} = Default::default();
-    let _health = unsafe {
-        ${wrapper["getter_symbol"]}(&mut val as *mut ${wrapper["rust_type"]}${', node_id' if wrapper["duplicate"] else ''})
-    };
-    %if wrapper["enum_type"]:
-    ${wrapper["enum_type"]}::from_raw(val)
-    %else:
-    val
-    %endif
-}
-%endfor
-
-%for wrapper in instance_value_wrappers.values():
-fn ${wrapper["name"]}() -> ${wrapper["field_type"]} {
-    ${wrapper["base_name"]}(${wrapper["node_id"]}u8)
 }
 %endfor
 
@@ -607,19 +575,44 @@ impl ${message["struct_ident"]} {
     %endfor
 }
 
-impl From<ReceivedCanMessage<Bus>> for ${message["struct_ident"]} {
-    fn from(message: ReceivedCanMessage<Bus>) -> Self {
-        Self {
+impl ${message["struct_ident"]} {
+    pub(crate) fn decode_payload(message: ReceivedCanMessage<Bus>) -> Result<Self, FrameDecodeError> {
+        if message.len < Self::LEN || message.len > 8 {
+            return Err(FrameDecodeError::Length);
+        }
+        %if message["signals"]:
+        let mut values = ${message["decoder"]}_Values::default();
+        %endif
+        // The C codec reads at most eight bytes and writes only this frame's fields.
+<%
+    fields = message["signals"]
+    output_args = "".join(f", &mut values.field{i}" for i in range(len(fields))) if any(f["enum_type"] for f in fields) else (", &mut values" if fields else "")
+%>\
+        if !unsafe { ${message["decoder"]}(message.data.as_ptr(), message.len${output_args}) } {
+            return Err(FrameDecodeError::Checksum);
+        }
+        Ok(Self {
             metadata: MessageMetadata {
                 bus: message.bus,
                 name: Some(Self::NAME),
                 id: message.id,
                 len: message.len,
             },
-            %for signal in message["signals"]:
-            ${signal["method_name"]}: ${signal["static_ident"]}.value(),
+            %for i, signal in enumerate(message["signals"]):
+            ${signal["method_name"]}: ${signal["enum_type"] + "::from_raw(values.field" + str(i) + ")" if signal["enum_type"] else "values.field" + str(i)},
             %endfor
+        })
+    }
+}
+
+impl TryFrom<ReceivedCanMessage<Bus>> for ${message["struct_ident"]} {
+    type Error = FrameDecodeError;
+
+    fn try_from(message: ReceivedCanMessage<Bus>) -> Result<Self, Self::Error> {
+        if message.bus != Bus::${rust_pascal(bus)} || message.id != Self::ID {
+            return Err(FrameDecodeError::MessageType);
         }
+        Self::decode_payload(message)
     }
 }
   %endfor
