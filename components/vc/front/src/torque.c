@@ -754,18 +754,18 @@ static int8_t requestStep(CAN_digitalStatus_E inc, CAN_digitalStatus_E dec)
 
 static void tcEvaluateParams(bool tireModelRequested)
 {
-    CANRX_VEH_SWS_driverParamRequest_S params;
-    const bool                         valid             = CANRX_get_message(VEH, SWS_driverParamRequest, &params) == CANRX_MESSAGE_VALID;
-    const drv_timer_state_E            timerChangeState  = drv_timer_getState(&torque_data.paramTcChangeTimer);
-    const drv_timer_state_E            timerSaveState    = drv_timer_getState(&torque_data.paramTcSaveTimer);
-    bool                               paramValueChanged = false;
-    const bool                         mappingChanged    = tc_evaluateMappingRequest(
+    CANRX_VEH_SWS_driverParamRequest_values_S params;
+    const bool                                valid             = CANRX_get_message(VEH, SWS_driverParamRequest, &params) == CANRX_MESSAGE_VALID;
+    const drv_timer_state_E                   timerChangeState  = drv_timer_getState(&torque_data.paramTcChangeTimer);
+    const drv_timer_state_E                   timerSaveState    = drv_timer_getState(&torque_data.paramTcSaveTimer);
+    bool                                      paramValueChanged = false;
+    const bool                                mappingChanged    = tc_evaluateMappingRequest(
         valid && (params.SWS_requestTcMappingInc == CAN_DIGITALSTATUS_ON),
         valid && (params.SWS_requestTcMappingDec == CAN_DIGITALSTATUS_ON));
-    nvm_tcPid_S                        * activePid       = tc_getActivePid();
-    const bool                         activePidSaved    = tc_isCustomMappingSelected();
+    nvm_tcPid_S                               * activePid       = tc_getActivePid();
+    const bool                                activePidSaved    = tc_isCustomMappingSelected();
 
-    const bool                         wasRequested      = FLAG_get(torque_data.tcParamsWasRequested, PARAMSTATE_TC_TIRE_MODEL_LIMIT);
+    const bool                                wasRequested      = FLAG_get(torque_data.tcParamsWasRequested, PARAMSTATE_TC_TIRE_MODEL_LIMIT);
 
     if (tireModelRequested && !wasRequested)
     {
@@ -1317,14 +1317,14 @@ static void torque_init(void)
 
 static void torque_periodic_100Hz(void)
 {
-    CANRX_VEH_SWS_driverRequest_S requests;
-    const CANRX_MESSAGE_health_E  health               = CANRX_get_message(VEH, SWS_driverRequest, &requests);
-    const bool                    available            = health != CANRX_MESSAGE_SNA;
+    CANRX_VEH_SWS_driverRequest_values_S requests;
+    const CANRX_MESSAGE_health_E         health               = CANRX_get_message(VEH, SWS_driverRequest, &requests);
+    const bool                           available            = health != CANRX_MESSAGE_SNA;
 
     tcEvaluateParams((health == CANRX_MESSAGE_VALID) && (requests.SWS_requestTcTireModelLimit == CAN_DIGITALSTATUS_ON));
-    const float32_t               accelerator_position = apps_getPedalPosition();
-    const float32_t               brake_position       = bppc_getPedalPosition();
-    const bppc_state_E            bppc_ok              = bppc_getState() == BPPC_OK;
+    const float32_t                      accelerator_position = apps_getPedalPosition();
+    const float32_t                      brake_position       = bppc_getPedalPosition();
+    const bppc_state_E                   bppc_ok              = bppc_getState() == BPPC_OK;
     torque_data.state = (app_vehicleState_getState() == VEHICLESTATE_TS_RUN) ? TORQUE_ACTIVE : TORQUE_INACTIVE;
     evaluate_sleepable(accelerator_position, brake_position);
 

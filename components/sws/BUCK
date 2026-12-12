@@ -180,7 +180,6 @@ add_platform_sil_bundle_targets(
         "//components/shared/code/RTOS:Module.c",
         "//embedded/libs:isotp-src[isotp.c]",
         "//embedded/libs/uds:lib_udsServer.c",
-        "src/CANIO_componentSpecific.c",
         "src/HW/drv_inputAD_componentSpecific.c",
         "src/HW/drv_outputAD_componentSpecific.c",
         "src/HW/drv_userInput_componentSpecific.c",

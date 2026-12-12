@@ -493,6 +493,10 @@ class CanMessage(CanObject):
 
     DISC = DiscreteValues()
 
+    def tx_id_name(self):
+        # A forwarding node can transmit frames from several duplicate senders.
+        return self.name if self.from_bridge else self.rx_name()
+
     def rx_name(self, name=None):
         name = self.name if name is None else name
         if self.node_ref.duplicateNode:
@@ -764,7 +768,7 @@ class CanNode(CanObject):
             if name in self.rx_fields_by_source[bus, msg.name]
         ]
 
-    def rx_message_fields(self, bus, msg):
+    def rx_single_source_fields(self, bus, msg):
         # Validators can change on rejected frames. A multi-source signal is
         # owned by its latest writer. Their signal getters use separate slots.
         return [

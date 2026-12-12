@@ -83,9 +83,9 @@ static void tssi_init(void)
 
 static void tssi_periodic_10Hz(void)
 {
-    CANRX_VEH_BMSB_ioStatus_S ioStatus;
-    const bool                ioValid       = CANRX_get_message(VEH, BMSB_ioStatus, &ioStatus) == CANRX_MESSAGE_VALID;
-    const bool                bms_uds_valid = CANRX_getHealth(VEH, UDSCLIENT_bmsbUdsRequest) == CANRX_MESSAGE_VALID;
+    CANRX_VEH_BMSB_ioStatus_values_S ioStatus;
+    const bool                       ioValid       = CANRX_get_message(VEH, BMSB_ioStatus, &ioStatus) == CANRX_MESSAGE_VALID;
+    const bool                       bms_uds_valid = CANRX_getHealth(VEH, UDSCLIENT_bmsbUdsRequest) == CANRX_MESSAGE_VALID;
 
     if (bms_uds_valid || (tssi_data.state == TSSI_INIT))
     {

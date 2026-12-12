@@ -132,9 +132,9 @@ static void init(void)
 
 static void periodic_100Hz(void)
 {
-    CANRX_VEH_VCPDU_imuAccel_S accel;
-    const bool                 accelValid    = CANRX_get_message(VEH, VCPDU_imuAccel, &accel) == CANRX_MESSAGE_VALID;
-    const float32_t            steeringAngle = steeringAngle_getSteeringAngle();
+    CANRX_VEH_VCPDU_imuAccel_values_S accel;
+    const bool                        accelValid    = CANRX_get_message(VEH, VCPDU_imuAccel, &accel) == CANRX_MESSAGE_VALID;
+    const float32_t                   steeringAngle = steeringAngle_getSteeringAngle();
 
     setIntendedRadius(steeringAngle);
     evaluateTireModel(accelValid, accel.VCPDU_lon, accel.VCPDU_lat);

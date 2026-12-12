@@ -7,30 +7,12 @@
  *                             I N C L U D E S
  ******************************************************************************/
 
-#include "CAN/CAN.h"
 #include "CANIO_componentSpecific.h"
 #include "Yamcan.h"
 
 /******************************************************************************
  *                       P U B L I C  F U N C T I O N S
  ******************************************************************************/
-
-void CANRX_unpackMessage(CAN_bus_E bus, uint32_t id, CAN_data_T *data)
-{
-    switch (bus)
-    {
-        case CAN_BUS_PRIVBMS:
-            CANRX_PRIVBMS_unpackMessage(id, data);
-            break;
-
-        case CAN_BUS_VEH:
-            CANRX_VEH_unpackMessage(id, data);
-            break;
-
-        default:
-            break;
-    }
-}
 
 uint8_t CANIO_tx_getNLG513ControlByte(void)
 {

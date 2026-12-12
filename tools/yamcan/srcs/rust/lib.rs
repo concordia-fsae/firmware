@@ -7,7 +7,7 @@ pub mod rust_faults_generated;
 pub mod rust_model_generated;
 pub mod yamcan;
 
-pub use rust_decode_generated::{identify, decode_received_message, GeneratedNetwork, IdentifiedMessage, MessageKind};
+pub use rust_decode_generated::{rx_store, identify, decode_received_message, GeneratedNetwork, IdentifiedMessage, MessageKind};
 pub use rust_decode_generated::{forward_route_for_bus, forward_route_for_pair, forward_routes_from_bus};
 pub use rust_model_generated::{AnyMessage, Bus, tx};
 pub use yamcan::{

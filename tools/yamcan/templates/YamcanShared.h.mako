@@ -13,7 +13,7 @@
 #include <stdint.h>
 
 #include "YamcanConfig.h"
-#include "YamcanNetwork.h"
+#include "RxTypes_generated.h"
 
 #ifndef YAMCAN_SHARED_SECTION
 #define YAMCAN_SHARED_SECTION
@@ -38,7 +38,7 @@ typedef struct
     %for sig, field, sources in node.rx_signals(bus):
 <%
   source_node = field.message_ref.node_ref
-  if sources[0].signal_objs[sig] in node.rx_message_fields(bus, sources[0]):
+  if sources[0].signal_objs[sig] in node.rx_single_source_fields(bus, sources[0]):
     continue
 %>\
 <% array = f'[{source_node.total_duplicates}U]' if source_node.duplicateNode else '' %>\
@@ -48,7 +48,7 @@ typedef struct
     struct {
         uint32_t timestamp;
 <%
-    fields = node.rx_message_fields(bus, msg)
+    fields = node.rx_value_fields(bus, msg)
     raw = node.rx_has_raw_frame(bus, msg)
 %>\
         %if fields:
@@ -58,7 +58,7 @@ typedef struct
 #endif
             %endif
 #if YAMCAN_RX_DECODE_MODE == YAMCAN_RX_DECODE_EAGER
-        CANRX_${bus.upper()}_${msg.rx_name()}_S values;
+        CANRX_${bus.upper()}_${msg.rx_name()}_values_S values;
 #endif
             %if not raw:
 #if YAMCAN_RX_DECODE_MODE == YAMCAN_RX_DECODE_LAZY

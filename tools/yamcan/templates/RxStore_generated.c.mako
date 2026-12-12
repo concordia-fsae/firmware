@@ -1,5 +1,4 @@
-<%! from classes.Types import Endianess, Signedness %>\
-<%namespace file="message_unpack.mako" import="decode_macro"/>\
+<%namespace file="message_unpack.mako" import="payload_decoders, expected_checksum"/>\
 <%def name="read_payload(node, bus, msg, seen=False, byte_offset=None, count=None)">\
 <%
     prefix = f"CANRX_{bus.upper()}"
@@ -23,14 +22,15 @@
 </%def>\
 /*
  * RxStore_generated.c
- * CAN receive dispatch, unpacking, and accessors.
+ * Retained RX state, stream validation, and accessors.
  */
 
 /******************************************************************************
  *                             I N C L U D E S
  ******************************************************************************/
 
-#include "YamcanRx.h"
+#include "YamcanRxStore.h"
+#include "YamcanUnpack.h"
 #include "YamcanConfig.h"
 #include "CANIO_componentSpecific.h"
 #include <string.h>
@@ -60,172 +60,12 @@
     } \
 } while (0)</%text>
 
-#if YAMCAN_RX_DECODE_MODE == YAMCAN_RX_DECODE_EAGER
-#define YAMCAN_DECODE_STORE(slot, value) YAMCAN_CACHE_STORE(slot, value)
-#else
-#define YAMCAN_DECODE_STORE(slot, value) ((slot) = (value))
-#endif
-
-<% wire_orders, wire_signs = set(), set() %>\
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for name, signal, sources in node.rx_signals(bus):
-      %for source in sources:
-<%
-    field = source.signal_objs[name]
-    wire_orders.add(field.native_representation.endianness)
-    wire_signs.add(field.native_representation.signedness)
-%>\
-<%decode_macro(bus, node.rx_decoder_name(bus, source, field), field, signal.c_type, field is source.checksum_sig)%>\
-      %endfor
-    %endfor
-  %endfor
-%endfor
-
+<%payload_decoders(nodes)%>\
 <%
     received_messages = [(node, bus, msg) for node in nodes for bus in node.on_buses
                          for msg in node.received_msgs.values() if (bus, msg.name) in node.rx_fields_by_source
                          and not (msg.node_ref.duplicateNode and msg.node_ref.offset)]
 %>\
-/******************************************************************************
- *                         P R I V A T E  F U N C T I O N S
- ******************************************************************************/
-
-%if wire_orders:
-// Copy the requested bytes into the low end of a native word.
-static inline __attribute__((always_inline)) uint32_t YAMCAN_loadLE32(const uint8_t *payload, unsigned bytes)
-{
-    uint32_t value = 0;
-    __builtin_memcpy(&value, payload, bytes);
-#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-    value = __builtin_bswap32(value);
-#endif
-    return value;
-}
-
-static inline __attribute__((always_inline)) uint64_t YAMCAN_loadLE64(const uint8_t *payload, unsigned bytes)
-{
-    uint64_t value = 0;
-    __builtin_memcpy(&value, payload, bytes);
-#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-    value = __builtin_bswap64(value);
-#endif
-    return value;
-}
-
-// Read a 1..64 bit field starting at an absolute bit position in the supplied
-// payload. The caller supplies every byte spanned by the field.
-static inline __attribute__((always_inline)) uint64_t YAMCAN_read_ule(const uint8_t *payload, unsigned bit, unsigned width)
-{
-    const uint8_t *p = payload + bit / 8U;
-    const unsigned shift = bit % 8U;
-    const unsigned bytes = (width + 7U) / 8U;
-    if (width <= 32U)
-    {
-        uint32_t bits = bytes == 1U ? p[0] : YAMCAN_loadLE32(p, bytes);
-        bits >>= shift;
-        if (shift + width > bytes * 8U)
-        {
-            bits |= (uint32_t)p[bytes] << (bytes * 8U - shift);
-        }
-        return bits & (UINT32_MAX >> (32U - width));
-    }
-
-    uint64_t bits = YAMCAN_loadLE64(p, bytes) >> shift;
-    if (shift + width > bytes * 8U)
-    {
-        bits |= (uint64_t)p[bytes] << (bytes * 8U - shift);
-    }
-    return bits & (UINT64_MAX >> (64U - width));
-}
-
-%endif
-%if Endianess.big in wire_orders:
-// Full-width, byte-aligned big-endian wire fields. The pointer may be unaligned.
-static inline __attribute__((always_inline)) uint16_t YAMCAN_loadBE16(const uint8_t *payload)
-{
-    uint16_t value;
-    __builtin_memcpy(&value, payload, sizeof(value));
-#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-    value = __builtin_bswap16(value);
-#endif
-    return value;
-}
-
-static inline __attribute__((always_inline)) uint32_t YAMCAN_loadBE32(const uint8_t *payload)
-{
-    uint32_t value;
-    __builtin_memcpy(&value, payload, sizeof(value));
-#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-    value = __builtin_bswap32(value);
-#endif
-    return value;
-}
-
-static inline __attribute__((always_inline)) uint64_t YAMCAN_loadBE64(const uint8_t *payload)
-{
-    uint64_t value;
-    __builtin_memcpy(&value, payload, sizeof(value));
-#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-    value = __builtin_bswap64(value);
-#endif
-    return value;
-}
-
-static inline uint64_t YAMCAN_bigEndianField(uint64_t bits, unsigned width)
-{
-    unsigned partial = width % 8U;
-    if (partial != 0U)
-    {
-        uint64_t tail = (UINT64_C(1) << partial) - 1U;
-        bits = ((bits & ~tail) << (8U - partial)) | (bits & tail);
-    }
-    uint64_t result = 0;
-    for (unsigned i = 0; i < width; i += 8U)
-    {
-        result = (result << 8U) | (bits & 0xffU);
-        bits >>= 8U;
-    }
-    return result;
-}
-
-static inline __attribute__((always_inline)) uint64_t YAMCAN_read_ube(const uint8_t *payload, unsigned bit, unsigned width)
-{
-    const uint8_t *p = payload + bit / 8U;
-    if (bit % 8U == 0U)
-    {
-        switch (width)
-        {
-            case 16U: return YAMCAN_loadBE16(p);
-            case 32U: return YAMCAN_loadBE32(p);
-            case 64U: return YAMCAN_loadBE64(p);
-        }
-    }
-    const uint64_t bits = YAMCAN_read_ule(payload, bit, width);
-    switch (width)
-    {
-        case 16U: return __builtin_bswap16((uint16_t)bits);
-        case 32U: return __builtin_bswap32((uint32_t)bits);
-        case 64U: return __builtin_bswap64(bits);
-        default: return width <= 8U ? bits : YAMCAN_bigEndianField(bits, width);
-    }
-}
-
-%endif
-%if Signedness.signed in wire_signs:
-// GCC and Clang use arithmetic right shift for signed values.
-static inline __attribute__((always_inline)) int64_t YAMCAN_signExtend(uint64_t bits, unsigned width)
-{
-    if (width <= 32U)
-    {
-        const unsigned shift = 32U - width;
-        return (int32_t)((uint32_t)bits << shift) >> shift;
-    }
-    const unsigned shift = 64U - width;
-    return (int64_t)(bits << shift) >> shift;
-}
-
-%endif
 %if received_messages:
 static CANRX_MESSAGE_health_E CANRX_healthAtCurrentTime(uint32_t timestamp, uint32_t timeout)
 {
@@ -266,7 +106,7 @@ inline __attribute__((always_inline)) CANRX_MESSAGE_health_E CANRX_healthFromTim
     index = '[nodeId]' if duplicate else ''
 %>\
 <%
-    fields = node.rx_message_fields(bus, msg)
+    fields = node.rx_value_fields(bus, msg)
     raw = node.rx_has_raw_frame(bus, msg)
     seen = any(field.offset for field in fields)
     length = msg.length_bytes
@@ -276,7 +116,7 @@ inline __attribute__((always_inline)) CANRX_MESSAGE_health_E CANRX_healthFromTim
     # Signals with identical conversion and a single-byte wire window can
     # share a typed reader. Each public getter supplies its own bit position.
     groups = {}
-    for field in fields:
+    for field in node.rx_single_source_fields(bus, msg):
         width = field.native_representation.bit_width
         if field.start_bit % 8 + width <= 8:
             key = (field.c_type, width, field.native_representation.signedness,
@@ -310,19 +150,19 @@ static CANRX_MESSAGE_health_E ${reader}(${first.c_type} *val, unsigned bit${arg}
     %endif
 %endfor
 %if fields:
-static void ${prefix}_decodeMessage_${msg_name}(${prefix}_${msg_name}_S *val, const uint8_t *payload${', bool seen' if seen else ''})
-{
-    %for field in fields:
-    YAMCAN_DECODE_STORE(val->${msg.rx_name(field.name)}, ${'seen ? ' if field.offset else ''}${prefix}_decode_${msg.rx_name(field.name)}(payload, ${field.start_bit}U)${' : 0' if field.offset else ''});
-    %endfor
-}
-
-CANRX_MESSAGE_health_E ${prefix}_getMessage_${msg_name}(${prefix}_${msg_name}_S *val${arg})
+CANRX_MESSAGE_health_E ${prefix}_getMessage_${msg_name}(${prefix}_${msg_name}_values_S *val${arg})
 {
 #if YAMCAN_RX_DECODE_MODE == YAMCAN_RX_DECODE_LAZY
     uint8_t payload[${length}U];
 <%read_payload(node, bus, msg, seen)%>\
-    ${prefix}_decodeMessage_${msg_name}(val, payload${', seen' if seen else ''});
+    %if seen:
+    if (!seen)
+    {
+        *val = (${prefix}_${msg_name}_values_S){0};
+        return health;
+    }
+    %endif
+    ${prefix}_unpack_${msg_name}(payload, val);
     return health;
 #else
     uint32_t irq = YAMCAN_startRead();
@@ -340,25 +180,6 @@ CANRX_MESSAGE_health_E ${prefix}_getMessage_${msg_name}(uint8_t payload[${length
 %endif
 %endfor
 
-void CANRX_${bus.upper()}_unpackMessage(const uint32_t id, const CAN_data_T *const m)
-{
-<% messages = [msg for msg in node.received_msgs.values() if (bus, msg.name) in node.rx_fields_by_source] %>\
-    %if not messages:
-    UNUSED(m);
-    %endif
-    switch(id)
-    {
-    %for msg in messages:
-<% index_arg = f", {msg.node_ref.offset}" if msg.node_ref.duplicateNode else "" %>\
-        case CAN_${bus.upper()}_${msg.name}_ID:
-            CANRX_${bus.upper()}_store_${msg.rx_name()}(&CANRX_${bus.upper()}_messages, m${index_arg});
-            break;
-    %endfor
-        default:
-            // Do nothing
-            break;
-    }
-}
     %for signal, sig, sources in node.rx_signals(bus):
 <%
   duplicate = sig.message_ref.node_ref.duplicateNode
@@ -370,7 +191,7 @@ void CANRX_${bus.upper()}_unpackMessage(const uint32_t id, const CAN_data_T *con
 <%
   source = sources[0]
   field = source.signal_objs[signal]
-  deferred = field in node.rx_message_fields(bus, source)
+  deferred = field in node.rx_single_source_fields(bus, source)
   received = bool(field.offset)
 %>\
 
@@ -452,7 +273,7 @@ CANRX_MESSAGE_health_E CANRX_${bus.upper()}_getHealth_${msg_name}(${arg})
   index = '[nodeId]' if duplicate else ''
 %>\
 
-void CANRX_${bus.upper()}_store_${msg_name}(CANRX_${bus.upper()}_messages_S* msgrx, const CAN_data_T *const m${arg})
+static void CANRX_${bus.upper()}_store_${msg_name}(CANRX_${bus.upper()}_messages_S* msgrx, const CAN_data_T *const m${arg})
 {
     %if not node.rx_fields_by_source[bus, message] and not node.rx_has_raw_frame(bus, node.received_msgs[message]):
     UNUSED(m);
@@ -460,7 +281,7 @@ void CANRX_${bus.upper()}_store_${msg_name}(CANRX_${bus.upper()}_messages_S* msg
     uint32_t irq = YAMCAN_PREEMPT_DISABLE();
 <%
     msg = node.received_msgs[message]
-    fields = node.rx_message_fields(bus, msg)
+    fields = node.rx_value_fields(bus, msg)
     counter = msg.counter_sig
     checksum = msg.checksum_sig
     def member(field):
@@ -488,19 +309,7 @@ void CANRX_${bus.upper()}_store_${msg_name}(CANRX_${bus.upper()}_messages_S* msg
 
     const uint64_t received_checksum = ${decoder(checksum)}_raw(m->u8, ${checksum.start_bit}U);
     ${store(checksum, decoder(checksum) + "_fromRaw(received_checksum)")}
-<%
-    checksum_mask = (1 << checksum.native_representation.bit_width) - 1
-    wire_mask = checksum_mask << checksum.start_bit
-    terms = [f"CAN_{bus.upper()}_{msg.name}_CRC"]
-    for byte in range(msg.length_bytes):
-        keep = (~(wire_mask >> (8 * byte))) & 0xff
-        if keep:
-            term = f"m->u8[{byte}U]"
-            terms.append(term if keep == 0xff else f"({term} & {keep:#04x}U)")
-%>\
-    const uint32_t calculated_checksum = ${" + ".join(terms)};
-
-    if ((${checksum_mask}U & calculated_checksum) != received_checksum)
+    if (received_checksum != ${expected_checksum(bus, msg, "m->u8")})
     {
         valid = false;
     }
@@ -530,11 +339,15 @@ void CANRX_${bus.upper()}_store_${msg_name}(CANRX_${bus.upper()}_messages_S* msg
 #endif
     %endif
 #if YAMCAN_RX_DECODE_MODE == YAMCAN_RX_DECODE_EAGER
-    CANRX_${bus.upper()}_decodeMessage_${msg_name}(&msgrx->${msg_name}${index}.values, m->u8${', true' if save_seen else ''});
+    CANRX_${bus.upper()}_${msg_name}_values_S values;
+    CANRX_${bus.upper()}_unpack_${msg_name}(m->u8, &values);
+    %for field in fields:
+    YAMCAN_CACHE_STORE(msgrx->${msg_name}${index}.values.${msg.rx_name(field.name)}, values.${msg.rx_name(field.name)});
+    %endfor
 #endif
 %endif
-%for name, field in msg.signal_objs.items():
-    %if name in node.rx_fields_by_source[bus, msg.name] and field not in fields and field not in (counter, checksum):
+%for field in fields:
+    %if field not in (counter, checksum) and len(node.rx_sources(bus, field.name)) > 1:
     ${store(field, decoder(field) + f"(m->u8, {field.start_bit}U)")}
     %endif
 %endfor
@@ -550,52 +363,32 @@ void CANRX_${bus.upper()}_store_${msg_name}(CANRX_${bus.upper()}_messages_S* msg
       %endif
     %endfor
   %endfor
-%endfor
 
-%for node in nodes:
-  %for msg in node.scheduled_forwarded_messages():
-<%
-    bus = msg.origin_bus.upper()
-%>\
-bool YAMCAN_forward_${bus}_${msg.name}(CAN_data_T *message, uint8_t counter)
+void CANRX_storeFrame(uint8_t bus, uint32_t id, uint8_t len, const CAN_data_T *m)
 {
-    (void)counter;
-    if (!CANRX_get_bridgeWaiting(${bus}, ${msg.name}))
-    {
-        return false;
-    }
-
-    uint32_t irq = YAMCAN_PREEMPT_DISABLE();
-    // The TX scheduler is the sole consumer. RX can only publish a newer frame.
-    *message = *CANRX_get_rawMessage(${bus}, ${msg.name});
-    CANRX_set_bridgeWaiting(${bus}, ${msg.name}, false);
-    YAMCAN_PREEMPT_ENABLE(irq);
-    return true;
-}
-
-  %endfor
-  %if any(node.scheduled_forwarded_messages()):
-void YAMCAN_retryForward(CAN_bus_E bus, uint32_t id)
-{
-    // RX retains the latest raw frame. Re-arm its slot without overwriting it.
-    %for dest in node.on_buses:
-<% forwarded = [msg for msg in node.scheduled_forwarded_messages() if dest in msg.source_buses] %>\
-      %if forwarded:
-    if (bus == CAN_BUS_${dest.upper()})
+  %for bus in node.on_buses:
+<% messages = list(node.rx_messages(bus)) %>\
+    %if messages:
+    if (bus == CAN_BUS_${bus.upper()})
     {
         switch (id)
         {
-        %for msg in forwarded:
-        case CAN_${dest.upper()}_${msg.tx_id_name()}_ID:
-            CANRX_set_bridgeWaiting(${msg.origin_bus.upper()}, ${msg.name}, true);
-            break;
-        %endfor
-        default:
-            break;
+      %for msg in messages:
+<% index_arg = f", {msg.node_ref.offset}" if msg.node_ref.duplicateNode else "" %>\
+            case CAN_${bus.upper()}_${msg.name}_ID:
+                if (len >= ${msg.length_bytes}U && len <= sizeof(*m))
+                {
+                    CANRX_${bus.upper()}_store_${msg.rx_name()}(&CANRX_${bus.upper()}_messages, m${index_arg});
+                }
+                return;
+      %endfor
+            default:
+                break;
         }
     }
-      %endif
-    %endfor
+    %endif
+  %endfor
 }
-  %endif
+
 %endfor
+

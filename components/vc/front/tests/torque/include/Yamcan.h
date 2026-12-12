@@ -131,9 +131,9 @@ typedef struct
     CAN_digitalStatus_E SWS_requestSlipDec;
     CAN_digitalStatus_E SWS_requestPreloadTorqueInc;
     CAN_digitalStatus_E SWS_requestPreloadTorqueDec;
-} CANRX_VEH_SWS_driverRequest_S;
+} CANRX_VEH_SWS_driverRequest_values_S;
 
-CANRX_MESSAGE_health_E stubMessage_SWS_driverRequest(CANRX_VEH_SWS_driverRequest_S* message);
+CANRX_MESSAGE_health_E stubMessage_SWS_driverRequest(CANRX_VEH_SWS_driverRequest_values_S* message);
 
 typedef struct
 {
@@ -151,8 +151,8 @@ typedef struct
     CAN_digitalStatus_E SWS_requestTcTLeakMsDec;
     CAN_digitalStatus_E SWS_requestTcMappingInc;
     CAN_digitalStatus_E SWS_requestTcMappingDec;
-} CANRX_VEH_SWS_driverParamRequest_S;
+} CANRX_VEH_SWS_driverParamRequest_values_S;
 
-CANRX_MESSAGE_health_E stubMessage_SWS_driverParamRequest(CANRX_VEH_SWS_driverParamRequest_S* message);
+CANRX_MESSAGE_health_E stubMessage_SWS_driverParamRequest(CANRX_VEH_SWS_driverParamRequest_values_S* message);
 
 #define CANRX_get_message(bus, message, val)    stubMessage_ ## message(val)

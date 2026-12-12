@@ -248,8 +248,8 @@ void app_vehicleState_run100Hz(void)
         app_vehicleState_delaySleep(BOOT_SLEEP_DISABLE_MS);
     }
 #else // FDEFS_MODE_LEADER
-    CANRX_VEH_VCPDU_vehicleState_S state;
-    const bool                     valid = VEHICLESTATE_CANRX_MESSAGE(&state) == CANRX_MESSAGE_VALID;
+    CANRX_VEH_VCPDU_vehicleState_values_S state;
+    const bool                            valid = VEHICLESTATE_CANRX_MESSAGE(&state) == CANRX_MESSAGE_VALID;
     vehicleState_data.faultReset = valid && (state.VCPDU_safetyReset == CAN_DIGITALSTATUS_ON);
 
     if (valid)
