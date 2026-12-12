@@ -9,24 +9,24 @@
 #include <math.h>
 #include <string.h>
 
-static uint32_t                      stubTimeMs;
-static float32_t                     stubAcceleratorPosition;
-static float32_t                     stubBrakePosition;
-static bppc_state_E                  stubBppcState;
-static app_vehicleState_state_E      stubVehicleState;
-static float32_t                     stubVehicleSpeed;
-static float32_t                     stubRearAxleSlip;
-static CANRX_VEH_SWS_driverRequest_S stubDriverRequests;
-static CANRX_MESSAGE_health_E        stubDriverHealth;
-static unsigned                      driverReads;
-static unsigned                      paramReads;
-static bool                          stubFaults[FM_FAULT_COUNT];
-static CANRX_rawMessage_S            stubRawMessage;
+static uint32_t                             stubTimeMs;
+static float32_t                            stubAcceleratorPosition;
+static float32_t                            stubBrakePosition;
+static bppc_state_E                         stubBppcState;
+static app_vehicleState_state_E             stubVehicleState;
+static float32_t                            stubVehicleSpeed;
+static float32_t                            stubRearAxleSlip;
+static CANRX_VEH_SWS_driverRequest_values_S stubDriverRequests;
+static CANRX_MESSAGE_health_E               stubDriverHealth;
+static unsigned                             driverReads;
+static unsigned                             paramReads;
+static bool                                 stubFaults[FM_FAULT_COUNT];
+static CANRX_rawMessage_S                   stubRawMessage;
 
-extern const ModuleDesc_S            torque_desc;
+extern const ModuleDesc_S                   torque_desc;
 
-nvm_tcParamState_S                   tcParamState_data;
-nvm_tcPid_S                          tcPid_data;
+nvm_tcParamState_S                          tcParamState_data;
+nvm_tcPid_S                                 tcPid_data;
 
 static void setDefaultCustomPid(void)
 {
@@ -91,17 +91,17 @@ void tearDown(void)
 {
 }
 
-CANRX_MESSAGE_health_E stubMessage_SWS_driverRequest(CANRX_VEH_SWS_driverRequest_S* message)
+CANRX_MESSAGE_health_E stubMessage_SWS_driverRequest(CANRX_VEH_SWS_driverRequest_values_S* message)
 {
     driverReads++;
     *message = stubDriverRequests;
     return stubDriverHealth;
 }
 
-CANRX_MESSAGE_health_E stubMessage_SWS_driverParamRequest(CANRX_VEH_SWS_driverParamRequest_S* message)
+CANRX_MESSAGE_health_E stubMessage_SWS_driverParamRequest(CANRX_VEH_SWS_driverParamRequest_values_S* message)
 {
     paramReads++;
-    *message = (CANRX_VEH_SWS_driverParamRequest_S){ 0 };
+    *message = (CANRX_VEH_SWS_driverParamRequest_values_S){ 0 };
     return CANRX_MESSAGE_SNA;
 }
 

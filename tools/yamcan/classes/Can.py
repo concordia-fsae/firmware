@@ -768,7 +768,7 @@ class CanNode(CanObject):
             if name in self.rx_fields_by_source[bus, msg.name]
         ]
 
-    def rx_message_fields(self, bus, msg):
+    def rx_single_source_fields(self, bus, msg):
         # Validators can change on rejected frames. A multi-source signal is
         # owned by its latest writer. Their signal getters use separate slots.
         return [

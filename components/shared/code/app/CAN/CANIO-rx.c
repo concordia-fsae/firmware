@@ -181,7 +181,7 @@ void CANRX_SWI(void)
                     else
 # endif // APP_UDS
                     {
-                        CANRX_unpackMessage(bus, msg.id, &msg.data);
+                        CANRX_storeFrame(bus, msg.id, msg.lengthBytes, &msg.data);
                     }
                 }
                 else

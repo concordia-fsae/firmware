@@ -189,6 +189,26 @@ impl IdentifiedMessage {
     }
 }
 
+pub mod rx_store {
+    use super::IdentifiedMessage;
+    use crate::yamcan::CanData;
+
+    unsafe extern "C" {
+        fn CANRX_storeFrame(bus: u8, id: u32, len: u8, payload: *const CanData);
+    }
+
+    /// Submit this frame to the configured embedded RX store and its stream validation.
+    ///
+    /// # Safety
+    /// The caller must serialize access to the selected store as required by YamcanConfig.
+    pub unsafe fn store(message: &IdentifiedMessage) {
+        let data = CanData { u8: message.frame.data };
+        unsafe {
+            CANRX_storeFrame(message.frame.bus as u8, message.frame.id, message.frame.len, &data);
+        }
+    }
+}
+
 pub fn decode_received_message(frame: ReceivedCanMessage<Bus>) -> MessageDecodeResult<AnyMessage> {
     match identify(frame) {
         Ok(message) => match message.decode() {

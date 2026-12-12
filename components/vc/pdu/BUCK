@@ -191,7 +191,6 @@ add_platform_sil_bundle_targets(
         "//embedded/libs:isotp-src[isotp.c]",
         "//embedded/libs/uds:lib_udsServer.c",
         "//embedded/libs:libcrc.c",
-        "src/CANIO_componentSpecific.c",
         "src/cooling.c",
         "src/crashSensor.c",
         "src/imu.c",

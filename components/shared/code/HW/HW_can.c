@@ -284,7 +284,7 @@ void HW_CAN_RxMsgPending_ISR(CAN_bus_E bus, CAN_RxFifo_E fifoId)
     if (HAL_CAN_GetRxMessage(&hcan[bus], fifoId, &header, data.u8) == HAL_OK)
     {
         uint32_t id = (header.IDE == CAN_ID_EXT) ? header.ExtId : header.StdId;
-        CANRX_unpackMessage(bus, id, &data);
+        CANRX_storeFrame(bus, id, (uint8_t)header.DLC, &data);
 
 # if APP_UDS
         if (id == UDS_REQUEST_ID)

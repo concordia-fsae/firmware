@@ -51,9 +51,9 @@ static void cockpitLights_init(void)
 
 static void cockpitLights_periodic_10Hz(void)
 {
-    CANRX_VEH_BMSB_ioStatus_S ioStatus;
-    const bool                ioValid  = CANRX_get_message(VEH, BMSB_ioStatus, &ioStatus) == CANRX_MESSAGE_VALID;
-    const bool                sleeping = app_vehicleState_sleeping();
+    CANRX_VEH_BMSB_ioStatus_values_S ioStatus;
+    const bool                       ioValid  = CANRX_get_message(VEH, BMSB_ioStatus, &ioStatus) == CANRX_MESSAGE_VALID;
+    const bool                       sleeping = app_vehicleState_sleeping();
 
     if (sleeping || (ioValid && (ioStatus.BMSB_imdStatusMem == CAN_DIGITALSTATUS_ON)))
     {

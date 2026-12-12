@@ -218,7 +218,7 @@ static void getSegmentStats(BMSB_S* bms, bool* workerBmsFault, bool* workerTempF
 
     for (uint8_t i = 0; i < CAN_DUPLICATENODE_BMSW_COUNT; i++)
     {
-        CANRX_VEH_BMSW_criticalData_S worker;
+        CANRX_VEH_BMSW_criticalData_values_S worker;
         if (CANRX_get_messageDuplicate(VEH, BMSW_criticalData, &worker, i) != CANRX_MESSAGE_VALID)
         {
             continue;

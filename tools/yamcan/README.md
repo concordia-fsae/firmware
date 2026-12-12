@@ -98,14 +98,14 @@ and signals shared by multiple messages retain the latest accepted writer’s va
 
 ## Message getters and typed decode macros
 
-Include `YamcanRx.h`. Use `CANRX_get_signal(bus, signal, &value)` for one
+Include `YamcanRxStore.h` for retained data, or `YamcanRx.h` for both store access and frame unpacking. Use `CANRX_get_signal(bus, signal, &value)` for one
 field and `CANRX_get_message(bus, message, &values)` for several fields from
 the same frame. The typed message contains the application fields subscribed
 by this controller. For duplicate senders, pass the sender index as the last
 argument.
 
 ```c
-CANRX_VEH_BMSW_criticalData_S worker;
+CANRX_VEH_BMSW_criticalData_values_S worker;
 if (CANRX_get_messageDuplicate(VEH, BMSW_criticalData, &worker, worker_id) == CANRX_MESSAGE_VALID)
 {
     // worker.BMSW_voltageMin and worker.BMSW_voltageMax come from the same frame.
@@ -119,7 +119,25 @@ that field. An eager single-signal getter uses an atomic load for a naturally
 aligned, lock-free scalar and checks freshness separately. Other eager scalar
 reads use a critical section.
 
-Both modes use the same private typed decode macros in
-`MessageUnpack_generated.c`. Each macro takes a byte array and bit position,
-extracts the field in wire byte order, applies sign extension when needed,
-then applies scale and offset and returns the signal’s C type.
+For individual frames, include `YamcanUnpack.h`. `CANRX_<bus>_identify(id)` returns the subscribed
+message kind. The per-message `unpack` functions accept a complete payload.
+Use `decodeFrame` to check the DLC and checksum before unpacking the bytes
+into a caller-owned `*_values_S` containing the receiver’s subscribed fields.
+Message getters write the last accepted `*_values_S`, including its validation
+fields, and return message health. Include `YamcanRx.h` to use the store getters.
+
+`CANRX_storeFrame(bus, id, len, &data)` updates
+the embedded store, including counter history and freshness. Both paths accept
+classic CAN payloads with at least the defined message length and use the same
+field conversions and checksum calculation.
+
+Rust applications can call `identify(frame)?.decode()` or use the generated
+message type’s `try_from(frame)`. Each returned value belongs to that frame.
+Known frames with invalid length or checksum return a decode error. Counter
+continuity is a stream property checked by the embedded store. Call
+`rx_store::store(&identified)` under the application's store synchronization
+when later reads through embedded signal getters are required.
+
+Private typed decode macros take a byte array and bit position, extract each
+field in wire byte order, sign-extend signed fields, and apply scale and
+offset to produce the signal’s C type.

@@ -236,7 +236,7 @@ static bool getEepromResponse(CAN_pm100dxEepromAddress_E * const   address,
                               CAN_pm100dxEepromRWCommand_E * const command,
                               int16_t * const                      rawData)
 {
-    CANRX_VEH_PM100DX_eepromResponse_S response;
+    CANRX_VEH_PM100DX_eepromResponse_values_S response;
 
     if ((CANRX_get_message(VEH, PM100DX_eepromResponse, &response) != CANRX_MESSAGE_VALID) ||
         ((uint32_t)response.PM100DX_eepromAddress == 0U)
@@ -449,11 +449,11 @@ static void updateFluxWeakeningCurrentRequest(const int16_t requestSum)
 
 static void evaluateFluxWeakeningCurrent(void)
 {
-    CANRX_VEH_SWS_driverParamRequest_S requests;
-    const bool                         valid      = CANRX_get_message(VEH, SWS_driverParamRequest, &requests) == CANRX_MESSAGE_VALID;
-    const bool                         requestInc = valid && (requests.SWS_requestFluxWeakeningCurrentInc == CAN_DIGITALSTATUS_ON);
-    const bool                         requestDec = valid && (requests.SWS_requestFluxWeakeningCurrentDec == CAN_DIGITALSTATUS_ON);
-    const int16_t                      requestSum = (int16_t)((requestInc ? 1 : 0) - (requestDec ? 1 : 0));
+    CANRX_VEH_SWS_driverParamRequest_values_S requests;
+    const bool                                valid      = CANRX_get_message(VEH, SWS_driverParamRequest, &requests) == CANRX_MESSAGE_VALID;
+    const bool                                requestInc = valid && (requests.SWS_requestFluxWeakeningCurrentInc == CAN_DIGITALSTATUS_ON);
+    const bool                                requestDec = valid && (requests.SWS_requestFluxWeakeningCurrentDec == CAN_DIGITALSTATUS_ON);
+    const int16_t                             requestSum = (int16_t)((requestInc ? 1 : 0) - (requestDec ? 1 : 0));
 
     if (!mcManager_data.clear_faults && !mcManager_data.calibrating)
     {
@@ -642,11 +642,11 @@ static void mcManager_periodic_100Hz(void)
     voltage_valid   = CANRX_get_signal(VEH, BMSB_packVoltage, &BMSB_voltage) == CANRX_MESSAGE_VALID;
     app_faultManager_setFaultState(FM_FAULT_VCREAR_MIAMC, !speed_valid);
 
-    bool                              mcFaulted   = app_faultManager_getNetworkedFault_anySet(VEH, PM100DX_faults);
+    bool                                     mcFaulted   = app_faultManager_getNetworkedFault_anySet(VEH, PM100DX_faults);
     app_faultManager_setFaultState(FM_FAULT_VCREAR_MCFAULTED, mcFaulted);
-    CANRX_VEH_VCFRONT_torqueManager_S torqueManager;
-    const bool                        torqueValid = CANRX_get_message(VEH, VCFRONT_torqueManager, &torqueManager) == CANRX_MESSAGE_VALID;
-    const bool                        miaPdu      = CANRX_getHealth(VEH, VCPDU_vehicleState) != CANRX_MESSAGE_VALID;
+    CANRX_VEH_VCFRONT_torqueManager_values_S torqueManager;
+    const bool                               torqueValid = CANRX_get_message(VEH, VCFRONT_torqueManager, &torqueManager) == CANRX_MESSAGE_VALID;
+    const bool                               miaPdu      = CANRX_getHealth(VEH, VCPDU_vehicleState) != CANRX_MESSAGE_VALID;
     app_faultManager_setFaultState(FM_FAULT_VCREAR_MIAVCFRONT,            !torqueValid);
     app_faultManager_setFaultState(FM_FAULT_VCREAR_MIAVCPDU,              miaPdu);
     app_faultManager_setFaultState(FM_FAULT_VCREAR_MIABMS,                miaBms);

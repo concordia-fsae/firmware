@@ -27,6 +27,13 @@
 
 typedef enum
 {
+    CANRX_MESSAGE_SNA = 0U,
+    CANRX_MESSAGE_VALID,
+    CANRX_MESSAGE_MIA,
+} CANRX_MESSAGE_health_E;
+
+typedef enum
+{
     CAN_IDENTIFIER_STD = 0U, // Standard length CAN ID
     CAN_IDENTIFIER_EXT,      // Extended length CAN ID
 } CAN_IdentifierLen_E;

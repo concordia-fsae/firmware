@@ -55,8 +55,8 @@ CANRX_MESSAGE_health_E CANRX_${bus.upper()}_getHealth_${msg.rx_name()}(${node_ar
     prefix = f"CANRX_{bus.upper()}"
 %>\
   %for msg in messages:
-    %if node.rx_message_fields(bus, msg):
-CANRX_MESSAGE_health_E ${prefix}_getMessage_${msg.rx_name()}(${prefix}_${msg.rx_name()}_S *val${node_arg(msg.node_ref)});
+    %if node.rx_value_fields(bus, msg):
+CANRX_MESSAGE_health_E ${prefix}_getMessage_${msg.rx_name()}(${prefix}_${msg.rx_name()}_values_S *val${node_arg(msg.node_ref)});
     %elif node.rx_has_raw_frame(bus, msg):
 CANRX_MESSAGE_health_E ${prefix}_getMessage_${msg.rx_name()}(uint8_t payload[${msg.length_bytes}U]${node_arg(msg.node_ref)});
     %endif
@@ -70,14 +70,8 @@ CANRX_MESSAGE_health_E CANRX_${bus.upper()}_get_${signal.message_ref.rx_name(nam
   %endfor
 %endfor
 
-// Receive dispatch and unpacking
-%for (node, bus), messages in messages_by_bus.items():
-<% prefix = f"CANRX_{bus.upper()}" %>\
-void ${prefix}_unpackMessage(const uint32_t id, const CAN_data_T *const m);
-  %for msg in messages:
-void ${prefix}_store_${msg.rx_name()}(${prefix}_messages_S* msgrx, const CAN_data_T *const m${node_arg(msg.node_ref)});
-  %endfor
-%endfor
+// Store an incoming frame using its received DLC.
+void CANRX_storeFrame(uint8_t bus, uint32_t id, uint8_t len, const CAN_data_T *m);
 
 /******************************************************************************
  *                       I N L I N E  A C C E S S O R S

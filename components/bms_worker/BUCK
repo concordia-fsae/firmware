@@ -122,7 +122,6 @@ cxx_library(
         "//sim/models/controllers/bmsw:host.c",
         "//sim/models/controllers/bmsw:bmsw_i2c.c",
         "src/BatteryMonitoring.c",
-        "src/CANIO_componentSpecific.c",
         "src/Environment.c",
         "src/Module_componentSpecific.c",
         "src/cooling.c",
