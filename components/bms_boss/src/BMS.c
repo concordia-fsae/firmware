@@ -312,16 +312,6 @@ static bool checkBmsFaulted(void)
     {
         closeShutdown();
     }
-#if APP_VARIANT_ID == 0U
-    if (IMD_getState() == IMD_HEALTHY)
-    {
-        drv_outputAD_setDigitalActiveState(DRV_OUTPUTAD_DIGITAL_STATUS_IMD, DRV_IO_ACTIVE);
-    }
-    else
-    {
-        drv_outputAD_setDigitalActiveState(DRV_OUTPUTAD_DIGITAL_STATUS_IMD, DRV_IO_INACTIVE);
-    }
-#endif
 
     return openContactors;
 }

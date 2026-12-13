@@ -133,51 +133,51 @@ HW_StatusTypeDef_E HW_CAN_init(void)
         }
     }
 
-    _Static_assert(((COUNTOF(CANRX_VEH_unpackList) + ((4U - COUNTOF(CANRX_VEH_unpackList) % 4U) % 4U)) / 4) + (COUNTOF(CANRX_VEH_unpackListExtID) / 2U)
+    _Static_assert(((COUNTOF(CANRX_VEH_standardIds) + ((4U - COUNTOF(CANRX_VEH_standardIds) % 4U) % 4U)) / 4) + (COUNTOF(CANRX_VEH_extendedIds) / 2U)
                    <= CAN_FILTERBANK_LENGTH, "Too many CAN filter bank's used");
     uint8_t filterBank = 0U;
-    for (uint32_t i = 0U; i < COUNTOF(CANRX_VEH_unpackList); i += 4U)
+    for (uint32_t i = 0U; i < COUNTOF(CANRX_VEH_standardIds); i += 4U)
     {
         CAN_FilterTypeDef filt = { 0U };
         filt.FilterBank   = filterBank++;
         filt.FilterMode   = CAN_FILTERMODE_IDLIST;
         filt.FilterScale  = CAN_FILTERSCALE_16BIT;
         // All filters are shifted left 5 bits
-        filt.FilterIdHigh = CANRX_VEH_unpackList[i + 0U] << 5U;
-        if ((i + 1U) < COUNTOF(CANRX_VEH_unpackList))
+        filt.FilterIdHigh = CANRX_VEH_standardIds[i + 0U] << 5U;
+        if ((i + 1U) < COUNTOF(CANRX_VEH_standardIds))
         {
-            filt.FilterIdLow = CANRX_VEH_unpackList[i + 1U] << 5U;
+            filt.FilterIdLow = CANRX_VEH_standardIds[i + 1U] << 5U;
         }
-        if ((i + 2U) < COUNTOF(CANRX_VEH_unpackList))
+        if ((i + 2U) < COUNTOF(CANRX_VEH_standardIds))
         {
-            filt.FilterMaskIdHigh = CANRX_VEH_unpackList[i + 2U] << 5U;
+            filt.FilterMaskIdHigh = CANRX_VEH_standardIds[i + 2U] << 5U;
         }
-        if ((i + 3U) < COUNTOF(CANRX_VEH_unpackList))
+        if ((i + 3U) < COUNTOF(CANRX_VEH_standardIds))
         {
-            filt.FilterMaskIdLow = CANRX_VEH_unpackList[i + 3U] << 5U;
+            filt.FilterMaskIdLow = CANRX_VEH_standardIds[i + 3U] << 5U;
         }
         filt.FilterFIFOAssignment = i % CAN_RX_FIFO_COUNT;
         filt.FilterActivation     = ENABLE;
-        filt.SlaveStartFilterBank = (COUNTOF(CANRX_VEH_unpackList) + ((4U - COUNTOF(CANRX_VEH_unpackList) % 4U) % 4U)) / 4U;
+        filt.SlaveStartFilterBank = (COUNTOF(CANRX_VEH_standardIds) + ((4U - COUNTOF(CANRX_VEH_standardIds) % 4U) % 4U)) / 4U;
         HAL_CAN_ConfigFilter(&hcan[CAN_BUS_VEH], &filt);
     }
-    for (uint32_t i = 0U; i < COUNTOF(CANRX_VEH_unpackListExtID); i += 2U)
+    for (uint32_t i = 0U; i < COUNTOF(CANRX_VEH_extendedIds); i += 2U)
     {
         CAN_FilterTypeDef filt = { 0U };
         filt.FilterBank   = filterBank++;
         filt.FilterMode   = CAN_FILTERMODE_IDLIST;
         filt.FilterScale  = CAN_FILTERSCALE_32BIT;
         // All filters are fucky - lookup RM0008 information
-        filt.FilterIdHigh = (uint16_t)(CANRX_VEH_unpackListExtID[i + 0U] >> 13U);
-        filt.FilterIdLow  = (uint16_t)(CANRX_VEH_unpackListExtID[i + 0U] << 3U) | (0x01 << 2U);
-        if ((i + 1U) < COUNTOF(CANRX_VEH_unpackListExtID))
+        filt.FilterIdHigh = (uint16_t)(CANRX_VEH_extendedIds[i + 0U] >> 13U);
+        filt.FilterIdLow  = (uint16_t)(CANRX_VEH_extendedIds[i + 0U] << 3U) | (0x01 << 2U);
+        if ((i + 1U) < COUNTOF(CANRX_VEH_extendedIds))
         {
-            filt.FilterMaskIdHigh = (uint16_t)(CANRX_VEH_unpackListExtID[i + 1U] >> 13U);
-            filt.FilterMaskIdLow  = (uint16_t)(CANRX_VEH_unpackListExtID[i + 1U] << 3U) | (0x01 << 2U);
+            filt.FilterMaskIdHigh = (uint16_t)(CANRX_VEH_extendedIds[i + 1U] >> 13U);
+            filt.FilterMaskIdLow  = (uint16_t)(CANRX_VEH_extendedIds[i + 1U] << 3U) | (0x01 << 2U);
         }
         filt.FilterFIFOAssignment = i % CAN_RX_FIFO_COUNT;
         filt.FilterActivation     = ENABLE;
-        filt.SlaveStartFilterBank = (COUNTOF(CANRX_VEH_unpackList) + ((4U - COUNTOF(CANRX_VEH_unpackList) % 4U) % 4U)) / 4U;
+        filt.SlaveStartFilterBank = (COUNTOF(CANRX_VEH_standardIds) + ((4U - COUNTOF(CANRX_VEH_standardIds) % 4U) % 4U)) / 4U;
         HAL_CAN_ConfigFilter(&hcan[CAN_BUS_VEH], &filt);
     }
     HAL_CAN_ActivateNotification(&hcan[CAN_BUS_VEH], CAN_ENABLED_INTERRUPTS);

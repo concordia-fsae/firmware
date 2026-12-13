@@ -9,7 +9,6 @@
 
 #include "CAN/CAN.h"
 #include "CANIO_componentSpecific.h"
-#include "Utility.h"
 #include "Yamcan.h"
 
 /******************************************************************************
@@ -18,32 +17,12 @@
 
 void CANRX_unpackMessage(CAN_bus_E bus, uint32_t id, CAN_data_T *data)
 {
-#if APP_VARIANT_ID == 0U
-    for (uint8_t i = 0U; i < COUNTOF(CANRX_PRIVBMS_unpackList); i++)
-    {
-        if (id == CANRX_PRIVBMS_unpackList[i])
-        {
-            CANRX_PRIVBMS_unpackMessage(id, data);
-            return;
-        }
-    }
-    for (uint8_t i = 0U; i < COUNTOF(CANRX_PRIVBMS_unpackListExtID); i++)
-    {
-        if (id == CANRX_PRIVBMS_unpackListExtID[i])
-        {
-            CANRX_PRIVBMS_unpackMessage(id, data);
-            return;
-        }
-    }
-#endif // if APP_VARIANT_ID == 0U
-
     switch (bus)
     {
-#if APP_VARIANT_ID > 0U
         case CAN_BUS_PRIVBMS:
             CANRX_PRIVBMS_unpackMessage(id, data);
             break;
-#endif
+
         case CAN_BUS_VEH:
             CANRX_VEH_unpackMessage(id, data);
             break;

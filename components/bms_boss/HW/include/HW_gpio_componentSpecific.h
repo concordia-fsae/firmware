@@ -24,13 +24,9 @@ typedef enum
     HW_GPIO_ADC_N,
     HW_GPIO_ADC_P,
     HW_GPIO_BMS_STATUS,
-#if APP_VARIANT_ID == 0U
-    HW_GPIO_IMD_STATUS,
-#endif
     HW_GPIO_AIR,
     HW_GPIO_PCHG,
     HW_GPIO_LED,
-#if APP_VARIANT_ID == 1U
     HW_GPIO_UART_TX_3V,
     HW_GPIO_UART_RX_3V,
     HW_GPIO_ADC_TEMP,
@@ -39,6 +35,5 @@ typedef enum
     HW_GPIO_VPACK_DIAG,
     HW_GPIO_CAN2_RX,
     HW_GPIO_CAN2_TX,
-#endif
     HW_GPIO_COUNT,
 } HW_GPIO_pinmux_E;

@@ -21,15 +21,6 @@ drv_outputAD_configDigital_S drv_outputAD_configDigital[DRV_OUTPUTAD_DIGITAL_COU
             .active_level = DRV_IO_LOGIC_HIGH,
         },
     },
-#if APP_VARIANT_ID == 0U
-    [DRV_OUTPUTAD_DIGITAL_STATUS_IMD] = {
-        .type        = OUTPUT_DIGITAL,
-        .config.gpio =                  {
-            .pin          = HW_GPIO_IMD_STATUS,
-            .active_level = DRV_IO_LOGIC_HIGH,
-        },
-    },
-#endif
     [DRV_OUTPUTAD_DIGITAL_AIR] =        {
         .type        = OUTPUT_DIGITAL,
         .config.gpio =                  {

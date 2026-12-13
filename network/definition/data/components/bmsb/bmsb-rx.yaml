@@ -22,7 +22,7 @@ messages:
   PM100DX_criticalData:
     sourceBuses: veh
   UDSCLIENT_bmsbUdsRequest:
-    sourceBuses: veh
+    sourceBuses: [veh, privbms]
     unrecorded: true
 signals:
   VCREAR_requestContactorsOpen:
