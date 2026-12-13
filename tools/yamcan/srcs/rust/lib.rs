@@ -9,7 +9,7 @@ pub mod yamcan;
 
 pub use rust_decode_generated::GeneratedNetwork;
 pub use rust_decode_generated::{forward_route_for_bus, forward_route_for_pair, forward_routes_from_bus};
-pub use rust_model_generated::{AnyMessage, Bus};
+pub use rust_model_generated::{AnyMessage, Bus, tx};
 pub use yamcan::{
     bus_descriptor_for, BusBinding, BusDescriptor, BusInterfaceType, BusRouter, CanData,
     CanFrame, DecodedCanMessage, DecodedMessage, ForwardMessage, ForwardPolicy, ForwardRoute,

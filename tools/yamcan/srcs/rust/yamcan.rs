@@ -18,6 +18,14 @@ pub struct CanFrame {
     pub data: [u8; 8],
 }
 
+impl CanFrame {
+    /// Build the SocketCAN representation of a standard or extended data frame.
+    pub fn data_frame(id: u32, len: u8, data: [u8; 8]) -> Self {
+        const CAN_EFF_FLAG: u32 = 1 << 31;
+        Self { can_id: if id > 0x7ff { id | CAN_EFF_FLAG } else { id }, can_dlc: len, data }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ReceivedCanMessage<B: NetworkBus> {
     pub bus: B,

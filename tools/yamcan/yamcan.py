@@ -1014,11 +1014,13 @@ def codegen(
             raise Exception(f"Error: Node not defined for node '{node}'")
 
         makos = [
-            ["MessagePack_generated.c.mako", {"nodes": [can_nodes[node]]}],
+            [
+                "MessagePack_generated.c.mako",
+                {"nodes": [can_nodes[node]], "rust_codegen": rust_codegen},
+            ],
             ["MessagePack_private.h.mako", {"nodes": [can_nodes[node]]}],
             ["MessagePack_generated.h.mako", {"nodes": [can_nodes[node]]}],
             ["MessageUnpack_generated.c.mako", {"nodes": [can_nodes[node]]}],
-            ["MessageUnpack_generated.h.mako", {"nodes": [can_nodes[node]]}],
             ["MessageUnpack_generated.h.mako", {"nodes": [can_nodes[node]]}],
             ["YamcanShared.h.mako", {"nodes": [can_nodes[node]]}],
             [

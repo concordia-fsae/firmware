@@ -102,6 +102,22 @@ void ${encode}(${", ".join(args)})
     ${encode}_payload(${"values, " if fields else ""}${"counter, " if msg.counter_sig else ""}message);
 }
 
+        %if rust_codegen and any(field.discrete_values for field in fields):
+<%
+    ffi_args = [f"{'int32_t' if field.discrete_values else field.c_type} {msg.rx_name(field.name)}" for field in fields]
+    ffi_args += (["uint8_t counter"] if msg.counter_sig else []) + ["CAN_data_T *message"]
+%>\
+void ${encode}_rust(${", ".join(ffi_args)})
+{
+    const ${name} values = {
+          %for field in fields:
+        .${msg.rx_name(field.name)} = ${f"({field.c_type})" if field.discrete_values else ""}${msg.rx_name(field.name)},
+          %endfor
+    };
+    ${encode}(&values, ${"counter, " if msg.counter_sig else ""}message);
+}
+
+        %endif
       %endif
     %endfor
   %endfor
