@@ -12,6 +12,7 @@
 
 #include "CAN/CAN.h"
 #include "lib_uds.h"
+#include "rtos.h"
 #include "uds_componentSpecific.h"
 #include "Yamcan.h"
 
@@ -111,12 +112,13 @@ HW_StatusTypeDef_E HW_CAN_stop(CAN_bus_E bus)
 HW_StatusTypeDef_E HW_CAN_sendMsgOnPeripheral(CAN_bus_E bus, CAN_TxMessage_T msg)
 {
     CAN_HandleTypeDef    * canHandle = &hcan[bus];
+    // UDS and the TX scheduler can submit to the same mailbox from different contexts.
+    uint32_t             irq         = RTOS_enterCritical();
     HAL_CAN_StateTypeDef state       = canHandle->State;
     HW_StatusTypeDef_E   ret         = HW_ERROR;
 
     if ((state == HAL_CAN_STATE_READY) || (state == HAL_CAN_STATE_LISTENING))
     {
-        bool no_mailbox_empty = true;
         // check that a mailbox is free
         for (CAN_TxMailbox_E mailbox = 0U; mailbox < CAN_TX_MAILBOX_COUNT; mailbox++)
         {
@@ -137,13 +139,11 @@ HW_StatusTypeDef_E HW_CAN_sendMsgOnPeripheral(CAN_bus_E bus, CAN_TxMessage_T msg
                 // request message transmission
                 SET_BIT(canHandle->Instance->sTxMailBox[mailbox].TIR, CAN_TI0R_TXRQ);
 
-                // Return function status
-                return HW_OK;
-
-                no_mailbox_empty = false;
+                ret = HW_OK;
+                break;
             }
         }
-        if (no_mailbox_empty)
+        if (ret != HW_OK)
         {
             // update error to show that no mailbox was free
             canHandle->ErrorCode |= HAL_CAN_ERROR_PARAM;
@@ -155,6 +155,7 @@ HW_StatusTypeDef_E HW_CAN_sendMsgOnPeripheral(CAN_bus_E bus, CAN_TxMessage_T msg
         canHandle->ErrorCode |= HAL_CAN_ERROR_NOT_INITIALIZED;
     }
 
+    RTOS_exitCritical(irq);
     return ret;
 }
 
