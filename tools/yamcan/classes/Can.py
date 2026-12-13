@@ -810,6 +810,13 @@ class CanNode(CanObject):
             return msg.rx_name() + "_" + field.get_name_nodeless()
         return msg.rx_name(field.name)
 
+    def scheduled_forwarded_messages(self):
+        return (
+            msg
+            for msg in self.messages.values()
+            if msg.from_bridge and not msg.unscheduled
+        )
+
     def messages_by_cycle_time(self) -> Dict[int, List[CanMessage]]:
         ret = {}
         for msg in self.messages.values():

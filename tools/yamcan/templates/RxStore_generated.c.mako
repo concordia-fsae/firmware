@@ -395,4 +395,3 @@ void CANRX_storeFrame(const CAN_frame_S *message)
 }
 
 %endfor
-

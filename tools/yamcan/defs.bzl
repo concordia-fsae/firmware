@@ -8,6 +8,7 @@ _GENERATED_HEADERS = {
     "RxTypes_generated.h": "RxTypes_generated.h",
     "NetworkTypes_generated.h": "NetworkTypes_generated.h",
     "MessageUnpack_generated.h": "MessageUnpack_generated.h",
+    "TxSchedule_generated.h": "TxSchedule_generated.h",
     "MessagePack_generated.h": "MessagePack_generated.h",
     "RxStore_generated.h": "RxStore_generated.h",
     "NetworkDefines_generated.h": "NetworkDefines_generated.h",
@@ -18,6 +19,7 @@ _GENERATED_HEADERS = {
 _GENERATED_SOURCES = [
     "generated/MessageUnpack_generated.c",
     "generated/MessagePack_generated.c",
+    "generated/TxSchedule_generated.c",
     "generated/RxStore_generated.c",
 ]
 
@@ -29,6 +31,7 @@ def _codegen_outs(rust_wrapper: bool = False):
     outs["MessageUnpack_generated.c"] = ["generated/MessageUnpack_generated.c"]
     outs["MessagePack_generated.c"] = ["generated/MessagePack_generated.c"]
     outs["RxStore_generated.c"] = ["generated/RxStore_generated.c"]
+    outs["TxSchedule_generated.c"] = ["generated/TxSchedule_generated.c"]
     outs["MessagePack_private.h"] = ["generated/MessagePack_private.h"]
     outs["sources"] = _GENERATED_SOURCES
     if rust_wrapper:
@@ -98,6 +101,7 @@ def generate_c_library(
         deps = library_deps if library_deps else [],
         header_namespace = "",
         srcs = srcs + ["//tools/yamcan:YamcanShared.c"],
+        headers = {"MessagePack_private.h": codegen_target + "[MessagePack_private.h]"},
         exported_headers = exported_headers,
         **kwargs
     )
