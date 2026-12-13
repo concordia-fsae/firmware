@@ -182,7 +182,7 @@ void CANRX_SWI(void)
                     else
 # endif // APP_UDS
                     {
-                        CANRX_storeFrame(bus, msg.message.id, msg.message.len, &msg.message.data);
+                        CANRX_storeFrame(&msg.message);
                     }
                 }
             } while (rxSuccess);

@@ -130,7 +130,7 @@ into a caller-owned `*_values_S` containing the receiver’s subscribed fields.
 Message getters write the last accepted `*_values_S`, including its validation
 fields, and return message health. Include `YamcanRx.h` to use the store getters.
 
-`CANRX_storeFrame(bus, id, len, &data)` updates
+`CANRX_storeFrame(&message)` uses the receiving bus and ID in `CAN_frame_S` to update
 the embedded store, including counter history and freshness. Both paths accept
 classic CAN payloads with at least the defined message length and use the same
 field conversions and checksum calculation.

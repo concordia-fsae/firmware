@@ -277,10 +277,7 @@ void HW_CAN_RxMsgPending_ISR(CAN_bus_E bus, CAN_RxFifo_E fifoId)
     CAN_RxMessage_T rx;
     if (HW_CAN_getRxMessage(bus, fifoId, &rx))
     {
-        if (!rx.message.rtr)
-        {
-            CANRX_storeFrame(bus, rx.message.id, rx.message.len, &rx.message.data);
-        }
+        CANRX_storeFrame(&rx.message);
 # if APP_UDS
         if (!rx.message.rtr && (rx.message.id == UDS_REQUEST_ID))
         {
