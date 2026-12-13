@@ -75,7 +75,8 @@ layers and consume Yamcan's outputs.
 Each `CAN_<sender>_<message>_S` in `YamcanNetwork.h` holds application values.
 `CANTX_<bus>_encode_<message>` encodes them into a `CAN_frame_S` with the
 bus, numeric identifier, DLC, RTR flag, and payload. Supply the rolling counter when the message
-defines one. The encoder calculates the configured checksum.
+defines one. The encoder calculates the configured checksum. Firmware can
+send the result directly with `HW_CAN_sendMsg(&frame)`.
 
 In Rust, `tx::<Message>::encode` calls the same encoder and returns a
 `CanFrame`. All generated nodes share this type. Link `//tools/yamcan:socketcan` and pass the frame to

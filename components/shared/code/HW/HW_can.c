@@ -103,15 +103,15 @@ HW_StatusTypeDef_E HW_CAN_stop(CAN_bus_E bus)
     return HW_OK;
 }
 
-/**
- * HW_CAN_sendMsgOnPeripheral
- * @param canHandle which CAN handle to operate on
- * @param msg message data
- * @return exit code
- */
-HW_StatusTypeDef_E HW_CAN_sendMsgOnPeripheral(CAN_bus_E bus, CAN_TxMessage_T msg)
+bool HW_CAN_sendMsg(const CAN_frame_S *msg)
 {
-    CAN_HandleTypeDef    * canHandle = &hcan[bus];
+    if ((msg->bus >= CAN_BUS_COUNT) || (msg->id > 0x1fffffffU) || (msg->len > sizeof(msg->data)))
+    {
+        return false;
+    }
+    const uint32_t       identifier  = (msg->id <= 0x7ffU) ? msg->id << CAN_TI0R_STID_Pos :
+                                (msg->id << CAN_TI0R_EXID_Pos) | CAN_TI0R_IDE;
+    CAN_HandleTypeDef    * canHandle = &hcan[msg->bus];
     // UDS and the TX scheduler can submit to the same mailbox from different contexts.
     uint32_t             irq         = RTOS_enterCritical();
     HAL_CAN_StateTypeDef state       = canHandle->State;
@@ -125,16 +125,13 @@ HW_StatusTypeDef_E HW_CAN_sendMsgOnPeripheral(CAN_bus_E bus, CAN_TxMessage_T msg
             if (HW_CAN_checkMbFree(canHandle, mailbox))
             {
                 // set CAN ID
-                canHandle->Instance->sTxMailBox[mailbox].TIR = ((msg.IDE == CAN_IDENTIFIER_STD) ?
-                                                                msg.id << CAN_TI0R_STID_Pos :
-                                                                msg.id << CAN_TI0R_EXID_Pos) |
-                                                               ((msg.IDE == CAN_IDENTIFIER_EXT) ? 0x01 << 2U : 0x00);
+                canHandle->Instance->sTxMailBox[mailbox].TIR  = identifier | (msg->rtr ? CAN_TI0R_RTR : 0U);
                 // set message length
-                canHandle->Instance->sTxMailBox[mailbox].TDTR = msg.lengthBytes;
+                canHandle->Instance->sTxMailBox[mailbox].TDTR = msg->len;
 
                 // set message data
-                canHandle->Instance->sTxMailBox[mailbox].TDHR = msg.data.u32[1];
-                canHandle->Instance->sTxMailBox[mailbox].TDLR = msg.data.u32[0];
+                canHandle->Instance->sTxMailBox[mailbox].TDHR = msg->data.u32[1];
+                canHandle->Instance->sTxMailBox[mailbox].TDLR = msg->data.u32[0];
 
                 // request message transmission
                 SET_BIT(canHandle->Instance->sTxMailBox[mailbox].TIR, CAN_TI0R_TXRQ);
@@ -156,7 +153,7 @@ HW_StatusTypeDef_E HW_CAN_sendMsgOnPeripheral(CAN_bus_E bus, CAN_TxMessage_T msg
     }
 
     RTOS_exitCritical(irq);
-    return ret;
+    return ret == HW_OK;
 }
 
 void HW_CAN_activateFifoNotifications(CAN_bus_E bus, CAN_RxFifo_E rxFifo)
@@ -218,18 +215,18 @@ bool HW_CAN_getRxMessage(CAN_bus_E bus, CAN_RxFifo_E rxFifo, CAN_RxMessage_T* rx
     }
 
     // Get the header
-    rx->IDE              = (CAN_IdentifierLen_E)(CAN_RI0R_IDE & hcan[bus].Instance->sFIFOMailBox[rxFifo].RIR);
-    rx->RTR              = (CAN_RemoteTransmission_E)(CAN_RI0R_RTR & hcan[bus].Instance->sFIFOMailBox[rxFifo].RIR);
+    const uint32_t identifier = hcan[bus].Instance->sFIFOMailBox[rxFifo].RIR;
+    rx->message.bus          = bus;
+    rx->message.id           = identifier >> ((identifier & CAN_RI0R_IDE) ? CAN_RI0R_EXID_Pos : CAN_RI0R_STID_Pos);
+    rx->message.rtr          = (identifier & CAN_RI0R_RTR) != 0U;
+    rx->message.len          = (CAN_RDT0R_DLC & hcan[bus].Instance->sFIFOMailBox[rxFifo].RDTR) >> CAN_RDT0R_DLC_Pos;
 
-    rx->id               = (((CAN_RI0R_EXID | CAN_RI0R_STID) & hcan[bus].Instance->sFIFOMailBox[rxFifo].RIR) >> ((rx->IDE == CAN_IDENTIFIER_STD) ? CAN_RI0R_STID_Pos : CAN_RI0R_EXID_Pos));
-    rx->lengthBytes      = (CAN_RDT0R_DLC & hcan[bus].Instance->sFIFOMailBox[rxFifo].RDTR) >> CAN_RDT0R_DLC_Pos;
-
-    rx->timestamp        = (CAN_RDT0R_TIME & hcan[bus].Instance->sFIFOMailBox[rxFifo].RDTR) >> CAN_RDT0R_TIME_Pos;
-    rx->filterMatchIndex = (CAN_RDT0R_FMI & hcan[bus].Instance->sFIFOMailBox[rxFifo].RDTR) >> CAN_RDT0R_FMI_Pos;
+    rx->timestamp            = (CAN_RDT0R_TIME & hcan[bus].Instance->sFIFOMailBox[rxFifo].RDTR) >> CAN_RDT0R_TIME_Pos;
+    rx->filterMatchIndex     = (CAN_RDT0R_FMI & hcan[bus].Instance->sFIFOMailBox[rxFifo].RDTR) >> CAN_RDT0R_FMI_Pos;
 
     // Get the data
-    rx->data.u32[0U]     = hcan[bus].Instance->sFIFOMailBox[rxFifo].RDLR;
-    rx->data.u32[1U]     = hcan[bus].Instance->sFIFOMailBox[rxFifo].RDHR;
+    rx->message.data.u32[0U] = hcan[bus].Instance->sFIFOMailBox[rxFifo].RDLR;
+    rx->message.data.u32[1U] = hcan[bus].Instance->sFIFOMailBox[rxFifo].RDHR;
 
     // Release the FIFO
     switch (rxFifo)
@@ -276,27 +273,20 @@ void HW_CAN_TxComplete_ISR(CAN_bus_E bus, CAN_TxMailbox_E mailbox)
  */
 void HW_CAN_RxMsgPending_ISR(CAN_bus_E bus, CAN_RxFifo_E fifoId)
 {
-#if FEATURE_IS_DISABLED(FEATURE_CANRX_SWI)
-    CAN_data_T          data   = { 0U };
-    CAN_RxHeaderTypeDef header = { 0U };
-#endif // FEATURE_CANRX_SWI == FEATURE_DISABLED
-
 #if FEATURE_CANRX_SWI == FEATURE_DISABLED
-    if (HAL_CAN_GetRxMessage(&hcan[bus], fifoId, &header, data.u8) == HAL_OK)
+    CAN_RxMessage_T rx;
+    if (HW_CAN_getRxMessage(bus, fifoId, &rx))
     {
-        uint32_t id = (header.IDE == CAN_ID_EXT) ? header.ExtId : header.StdId;
-        CANRX_storeFrame(bus, id, (uint8_t)header.DLC, &data);
-
-# if APP_UDS
-        if (id == UDS_REQUEST_ID)
+        if (!rx.message.rtr)
         {
-            // FIXME: there needs to be a queue here for received UDS messages
-            // which will then be processed in the periodic.
-            // Right now, a successfully received UDS message will overwritten by
-            // the next one, even if it hasn't been processed yet.
-            udsSrv_processMessage(data.u8, (uint8_t)header.DLC);
+            CANRX_storeFrame(bus, rx.message.id, rx.message.len, &rx.message.data);
         }
-# endif // FEATURE_UDS
+# if APP_UDS
+        if (!rx.message.rtr && (rx.message.id == UDS_REQUEST_ID))
+        {
+            udsSrv_processMessage(rx.message.data.u8, rx.message.len);
+        }
+# endif
     }
 #else // FEATURE_CANRX_SWI == FEATURE_DISABLED
     CANRX_notify(bus, fifoId);

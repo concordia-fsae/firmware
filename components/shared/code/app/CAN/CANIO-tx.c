@@ -42,6 +42,7 @@ void CANTX_SWI(void)
             for (uint8_t pack = CAN_table[bus].busTable[table].index; pack < CAN_table[bus].busTable[table].packTableLength; pack++)
             {
                 CAN_data_T       message = { 0 };
+                CAN_frame_S      frame   = { 0 };
 
                 const packTable_S* entry = packNextMessage((const packTable_S*)CAN_table[bus].busTable[table].packTable,
                                                            CAN_table[bus].busTable[table].packTableLength,
@@ -50,7 +51,11 @@ void CANTX_SWI(void)
                                                            &CAN_table[bus].busTable[table].counter);
                 if (entry != NULL)
                 {
-                    if (HW_CAN_sendMsg(bus, message, entry->id, entry->len))
+                    frame.data = message;
+                    frame.id   = entry->id;
+                    frame.len  = entry->len;
+                    frame.bus  = (uint8_t)bus;
+                    if (HW_CAN_sendMsg(&frame))
                     {
                         CAN_table[bus].busTable[table].index = pack + 1;
                     }

@@ -34,18 +34,6 @@ typedef enum
 
 typedef enum
 {
-    CAN_IDENTIFIER_STD = 0U, // Standard length CAN ID
-    CAN_IDENTIFIER_EXT,      // Extended length CAN ID
-} CAN_IdentifierLen_E;
-
-typedef enum
-{
-    CAN_REMOTE_TRANSMISSION_REQUEST_DATA = 0U,
-    CAN_REMOTE_TRANSMISSION_REQUEST_REMOTE,
-} CAN_RemoteTransmission_E;
-
-typedef enum
-{
     CAN_BAUDRATE_1MBIT = 0U,
     CAN_BAUDRATE_500KBIT,
 } CAN_baudrate_E;
@@ -75,27 +63,9 @@ typedef struct
 
 typedef struct
 {
-    uint32_t                 id;
-
-    CAN_IdentifierLen_E      IDE;
-    CAN_RemoteTransmission_E RTR;
-
-    uint8_t                  lengthBytes;
-    CAN_data_T               data;
-} CAN_TxMessage_T;
-
-typedef struct
-{
-    uint32_t                 id;
-
-    CAN_IdentifierLen_E      IDE;
-    CAN_RemoteTransmission_E RTR;
-
-    uint8_t                  lengthBytes;
-    CAN_data_T               data;
-
-    uint16_t                 timestamp;
-    uint8_t                  filterMatchIndex;
+    CAN_frame_S message;
+    uint16_t    timestamp;
+    uint8_t     filterMatchIndex;
 } CAN_RxMessage_T;
 
 typedef bool (*packFn)(CAN_data_T *messsage, const uint8_t counter);
