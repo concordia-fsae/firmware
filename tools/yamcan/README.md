@@ -70,6 +70,13 @@ definition parsing, validation, and generation. Firmware drivers, Rig
 scheduling, simulation bindings, and model behavior belong to their respective
 layers and consume Yamcan's outputs.
 
+## Transmitting messages
+
+A generated `CAN_<sender>_<message>_S` in `YamcanNetwork.h` contains the
+application fields of a message and is shared across its transmitting buses. Its `CANTX_<bus>_encode_<message>` function writes a
+complete payload and calculates the configured checksum. Supply the rolling
+counter for messages that define one.
+
 ## Embedded RX decode modes
 
 CAN RX dispatches each frame by bus and message ID to the generated unpacker.

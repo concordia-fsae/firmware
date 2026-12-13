@@ -1,7 +1,7 @@
 <%! from classes.Can import DiscreteValues %>
 /*
  * NetworkTypes_generated.h
- * Signal enums, RX health, fault bit positions, and subscribed message value structs.
+ * Signal enums, RX health, fault bit positions, and message value structs.
  */
 
 #pragma once
@@ -89,5 +89,17 @@ typedef struct
 
       %endif
     %endfor
+  %endfor
+  %for msg in node.messages.values():
+<% fields = msg.get_non_val_sigs() %>\
+    %if fields and not msg.from_bridge:
+typedef struct
+{
+      %for field in fields:
+    ${field.c_type} ${msg.rx_name(field.name)};
+      %endfor
+} CAN_${msg.rx_name()}_S;
+
+    %endif
   %endfor
 %endfor

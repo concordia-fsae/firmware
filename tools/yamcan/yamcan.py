@@ -1015,6 +1015,7 @@ def codegen(
 
         makos = [
             ["MessagePack_generated.c.mako", {"nodes": [can_nodes[node]]}],
+            ["MessagePack_private.h.mako", {"nodes": [can_nodes[node]]}],
             ["MessagePack_generated.h.mako", {"nodes": [can_nodes[node]]}],
             ["MessageUnpack_generated.c.mako", {"nodes": [can_nodes[node]]}],
             ["MessageUnpack_generated.h.mako", {"nodes": [can_nodes[node]]}],

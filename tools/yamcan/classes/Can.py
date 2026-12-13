@@ -493,6 +493,10 @@ class CanMessage(CanObject):
 
     DISC = DiscreteValues()
 
+    def tx_id_name(self):
+        # A forwarding node can transmit frames from several duplicate senders.
+        return self.name if self.from_bridge else self.rx_name()
+
     def rx_name(self, name=None):
         name = self.name if name is None else name
         if self.node_ref.duplicateNode:
