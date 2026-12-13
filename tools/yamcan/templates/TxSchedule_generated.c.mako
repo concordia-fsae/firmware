@@ -33,6 +33,19 @@ typedef struct
     CAN_data_T raw;
     uint8_t    state;
 } CANTX_injectedMessage_S;
+
+static bool inject_payload(CANTX_injectedMessage_S *slot, const CAN_data_T *data)
+{
+    uint8_t empty = CANTX_INJECT_EMPTY;
+    if (!__atomic_compare_exchange_n(&slot->state, &empty, CANTX_INJECT_WRITING,
+                                     false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+    {
+        return false;
+    }
+    slot->raw = *data;
+    __atomic_store_n(&slot->state, CANTX_INJECT_READY, __ATOMIC_RELEASE);
+    return true;
+}
 %endif
 
 %for node in nodes:
@@ -40,20 +53,6 @@ typedef struct
     %for msg in node.messages.values():
       %if bus in msg.source_buses and msg.injected_tx:
 static CANTX_injectedMessage_S CANTX_inject_${bus.upper()}_${msg.name}_state;
-
-bool CANTX_inject_${bus.upper()}_${msg.name}(const CAN_data_T *message)
-{
-    uint8_t empty = CANTX_INJECT_EMPTY;
-    if (!__atomic_compare_exchange_n(&CANTX_inject_${bus.upper()}_${msg.name}_state.state,
-                                     &empty, CANTX_INJECT_WRITING, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
-    {
-        return false;
-    }
-
-    CANTX_inject_${bus.upper()}_${msg.name}_state.raw = *message;
-    __atomic_store_n(&CANTX_inject_${bus.upper()}_${msg.name}_state.state, CANTX_INJECT_READY, __ATOMIC_RELEASE);
-    return true;
-}
 
 bool CANTX_isInjectionPending_${bus.upper()}_${msg.name}(void)
 {
@@ -63,6 +62,32 @@ bool CANTX_isInjectionPending_${bus.upper()}_${msg.name}(void)
     %endfor
   %endfor
 %endfor
+bool CANTX_inject(const CAN_frame_S *message)
+{
+%if any(msg.injected_tx for node in nodes for msg in node.messages.values()):
+    if (message->rtr)
+    {
+        return false;
+    }
+%for node in nodes:
+  %for bus in node.on_buses:
+    %for msg in node.messages.values():
+      %if bus in msg.source_buses and msg.injected_tx:
+    if (message->bus == CAN_BUS_${bus.upper()} && message->id == CAN_${bus.upper()}_${msg.tx_id_name()}_ID &&
+        message->len == ${msg.length_bytes}U)
+    {
+        return inject_payload(&CANTX_inject_${bus.upper()}_${msg.name}_state, &message->data);
+    }
+      %endif
+    %endfor
+  %endfor
+%endfor
+%else:
+    (void)message;
+%endif
+    return false;
+}
+
 %for node in nodes:
   %for msg in node.scheduled_forwarded_messages():
 <%

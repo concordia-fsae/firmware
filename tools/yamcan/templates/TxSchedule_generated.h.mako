@@ -23,12 +23,12 @@
 void CANTX_init(uint32_t now_ms);
 // True when the transport accepted one frame on this bus.
 bool CANTX_step(CAN_bus_E bus, uint32_t now_ms);
+bool CANTX_inject(const CAN_frame_S *message);
 
 %for node in nodes:
   %for bus in node.on_buses:
     %for msg in node.messages.values():
       %if bus in msg.source_buses and msg.injected_tx:
-bool CANTX_inject_${bus.upper()}_${msg.name}(const CAN_data_T *message);
 bool CANTX_isInjectionPending_${bus.upper()}_${msg.name}(void);
       %endif
     %endfor
