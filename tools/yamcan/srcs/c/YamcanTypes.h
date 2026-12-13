@@ -5,6 +5,13 @@
 
 #pragma once
 
+/******************************************************************************
+ *                              D E F I N E S
+ ******************************************************************************/
+
+#define YAMCAN_RX_DECODE_EAGER       0
+#define YAMCAN_RX_DECODE_LAZY        1
+
 #ifndef YAMCAN_CAN_TYPES_DEFINED
 # define YAMCAN_CAN_TYPES_DEFINED    1
 

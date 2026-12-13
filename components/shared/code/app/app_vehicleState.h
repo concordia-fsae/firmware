@@ -11,7 +11,7 @@
  * 4. Update the module manager with the app_vehicleState_desc
  *
  * Setup - Follower
- * 1. Define the `VEHICLESTATE_CANRX_SIGNAL` channel
+ * 1. Define the `VEHICLESTATE_CANRX_MESSAGE` channel
  * 2. Update the module manager with the app_vehicleState_desc
  *
  * Usage
@@ -50,8 +50,8 @@
 #  error "User must define 'VEHICLESTATE_CANRX_BRAKEPOSITION' in app_vehicleState_componentSpecific.h"
 # endif
 #else // if FEATURE_VEHICLESTATE_MODE == FDEFS_MODE_LEADER
-# ifndef VEHICLESTATE_CANRX_SIGNAL
-#  error "User must define 'VEHICLESTATE_CANRX_SIGNAL' in app_vehicleState_componentSpecific.h"
+# ifndef VEHICLESTATE_CANRX_MESSAGE
+#  error "User must define 'VEHICLESTATE_CANRX_MESSAGE' in app_vehicleState_componentSpecific.h"
 # endif
 #endif // if FEATURE_VEHICLESTATE_MODE == FDEFS_MODE_LEADER
 

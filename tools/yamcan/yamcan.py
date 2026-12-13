@@ -686,7 +686,6 @@ def bridge_message_to_bus(node: CanNode, source_bus: str, dest_bus: str, msg_nam
 
 def inject_message_to_bus(node: CanNode, dest_bus: str, msg_name: str):
     source_message = can_bus_defs[dest_bus].messages[msg_name]
-    node.injected_tx_messages.add((dest_bus, msg_name))
 
     if msg_name in node.messages:
         return
@@ -868,26 +867,22 @@ def process_receivers(bus: CanBus, node: CanNode):
                 )
                 error = True
 
-    with open(node.def_files[rx_file], "r") as fd:
-        # making this a dictionary because eventually we'll
-        # probably want to be able to gateway messages from
-        # one bus to another, and this would be the place to
-        # define the gateway node
-        rx_sig_dict = (
-            rx_sig_file["signals"] if rx_sig_file["signals"] is not None else {}
-        )
+    def source_buses(definition):
+        configured = (definition or {}).get("sourceBuses", node.on_buses)
+        return [configured] if isinstance(configured, str) else configured
 
+    def validate_source_buses(definition):
+        for source in source_buses(definition):
+            if source not in can_bus_defs:
+                raise ValueError(f"Source bus {source} is not defined in the network.")
+
+    rx_sig_dict = rx_sig_file["signals"] or {}
+    rx_msg_dict = rx_sig_file["messages"] or {}
     for sig, definition in rx_sig_dict.items():
         if definition is not None:
             try:
                 RX_ITEM_SCHEMA.validate(definition)
-                if (
-                    "sourceBuses" in definition
-                    and definition["sourceBuses"] not in can_bus_defs
-                ):
-                    raise Exception(
-                        f"Source bus {definition['sourceBuses']} is not defined in the network."
-                    )
+                validate_source_buses(definition)
                 if "bridge" in definition:
                     raise Exception(f"Cannot bridge signals.")
             except Exception as e:
@@ -901,43 +896,22 @@ def process_receivers(bus: CanBus, node: CanNode):
         ERROR = True
         raise Exception("Error processing node receivers, see previous errors...")
 
-    def add_message_and_signals(rxed_msg: CanMessage):
-        if rxed_msg.name not in node.received_msgs:
-            node.received_msgs[rxed_msg.name] = rxed_msg
-        for sig_name, sig_obj in rxed_msg.signal_objs.items():
-            if sig_name not in node.received_sigs:
-                node.received_sigs[sig_name] = sig_obj
-            rxed_msg.add_receiver(node, sig_name)
-
-        if (
-            rxed_msg.checksum_sig
-            and rxed_msg.checksum_sig.name not in node.received_sigs
-        ):
-            node.received_sigs[rxed_msg.checksum_sig.name] = rxed_msg.checksum_sig
-            rxed_msg.add_receiver(node, rxed_msg.checksum_sig.name)
-        if rxed_msg.counter_sig and rxed_msg.counter_sig.name not in node.received_sigs:
-            node.received_sigs[rxed_msg.counter_sig.name] = rxed_msg.counter_sig
-            rxed_msg.add_receiver(node, rxed_msg.counter_sig.name)
-
-    with open(node.def_files[rx_file], "r") as fd:
-        rx_msg_dict = (
-            rx_sig_file["messages"] if rx_sig_file["messages"] is not None else {}
-        )
+    def subscribe(message, fields):
+        node.received_msgs.setdefault(message.name, message)
+        selected = node.rx_fields_by_source.setdefault((bus.name, message.name), set())
+        # Frame validation also runs on messages with no application fields.
+        for field in (*fields, message.counter_sig, message.checksum_sig):
+            if field is None or field.name in selected:
+                continue
+            selected.add(field.name)
+            node.received_sigs.setdefault(field.name, field)
+            message.add_receiver(node, field.name)
 
     for msg, definition in rx_msg_dict.items():
         if definition is not None:
             try:
                 RX_ITEM_SCHEMA.validate(definition)
-                if "sourceBuses" not in definition:
-                    continue
-                source_buses = definition["sourceBuses"]
-                if isinstance(source_buses, str):
-                    source_buses = [source_buses]
-                for source_bus in source_buses:
-                    if source_bus not in can_bus_defs:
-                        raise Exception(
-                            f"Source bus {source_bus} is not defined in the network."
-                        )
+                validate_source_buses(definition)
             except Exception as e:
                 print(
                     f"CAN message reception definition for '{msg}' in node '{node.name}' is invalid."
@@ -949,11 +923,8 @@ def process_receivers(bus: CanBus, node: CanNode):
         ERROR = True
         raise Exception("Error processing node receivers, see previous errors...")
 
-    for sig_name in rx_sig_dict.keys():
-        if rx_sig_dict[sig_name] and (
-            "sourceBuses" in rx_sig_dict[sig_name]
-            and rx_sig_dict[sig_name]["sourceBuses"] != bus.name
-        ):
+    for sig_name, definition in rx_sig_dict.items():
+        if bus.name not in source_buses(definition):
             continue
         if sig_name not in bus.signals:
             print(
@@ -966,22 +937,11 @@ def process_receivers(bus: CanBus, node: CanNode):
         rxed_sig = bus.signals[sig_name]
         rxed_msg = rxed_sig.message_ref
 
-        if (
-            rxed_msg.checksum_sig
-            and not rxed_msg.checksum_sig.name in rx_sig_dict.keys()
-            and not rxed_msg.checksum_sig.name in node.received_sigs
-        ):
-            node.received_sigs[rxed_msg.checksum_sig.name] = rxed_msg.checksum_sig
-            rxed_msg.add_receiver(node, rxed_msg.checksum_sig.name)
+        subscribe(rxed_msg, (rxed_sig,))
 
-        node.received_sigs[sig_name] = rxed_sig
-        node.received_msgs[rxed_msg.name] = rxed_msg
-        rxed_msg.add_receiver(node, rxed_sig.name)
-
-    for msg_name in rx_msg_dict.keys():
-        if rx_msg_dict[msg_name] is not None and "sourceBuses" in rx_msg_dict[msg_name]:
-            if bus.name not in rx_msg_dict[msg_name]["sourceBuses"]:
-                continue
+    for msg_name, definition in rx_msg_dict.items():
+        if bus.name not in source_buses(definition):
+            continue
         if bus.name not in node.on_buses:
             print(
                 f"Node '{node.alias}' attempted to RX message '{msg_name}' "
@@ -1010,25 +970,10 @@ def process_receivers(bus: CanBus, node: CanNode):
                 if rx_msg_dict[msg_name]["node"] is not node.offset:
                     continue
 
-        if msg_name not in node.received_msgs:
-            node.received_msgs[msg_name] = bus.messages[msg_name]
-
-            if rx_msg_dict[msg_name] is not None:
-                if "unrecorded" in rx_msg_dict[msg_name]:
-                    continue
-
-        if rx_msg_dict[msg_name] is not None and "unrecorded" in rx_msg_dict[msg_name]:
-            continue
-
-        for sig_name in bus.messages[msg_name].signals:
-            rxed_sig = bus.signals[sig_name]
-
-            if (
-                rxed_sig not in node.received_sigs
-                and not rxed_sig.message_ref.fault_message
-            ):
-                node.received_sigs[sig_name] = rxed_sig
-                bus.messages[msg_name].add_receiver(node, rxed_sig.name)
+        msg = bus.messages[msg_name]
+        unrecorded = (rx_msg_dict[msg_name] or {}).get("unrecorded", False)
+        fields = () if unrecorded or msg.fault_message else msg.signal_objs.values()
+        subscribe(msg, fields)
 
     if bus.name in rx_all_buses:
         if bus.name not in node.on_buses:
@@ -1040,7 +985,7 @@ def process_receivers(bus: CanBus, node: CanNode):
         for msg in bus.messages.values():
             if bus.name not in msg.source_buses:
                 continue
-            add_message_and_signals(msg)
+            subscribe(msg, msg.signal_objs.values())
 
 
 def generate_dbcs(mako_lookup: TemplateLookup, bus: CanBus, output_dir: Path):
@@ -1456,6 +1401,10 @@ def main():
                 open(args.cache_dir.joinpath("CachedNetwork.pickle"), "rb")
             )
             can_nodes = data["can_nodes"]
+            if any(
+                not hasattr(node, "rx_fields_by_source") for node in can_nodes.values()
+            ):
+                raise ValueError("Outdated RX subscription cache")
             can_bus_defs = data["can_bus_defs"]
             discrete_values = data["discrete_values"]
             templates = data["templates"]

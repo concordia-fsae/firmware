@@ -44,6 +44,7 @@ struct
  *          P R I V A T E  F U N C T I O N  P R O T O T Y P E S
  ******************************************************************************/
 
+#if FEATURE_VEHICLESTATE_MODE == FDEFS_MODE_LEADER
 /**
  * @brief Translate the app_vehicleState_state_E to CAN_vehicleState_E
  * @param state the vehicle state
@@ -77,6 +78,8 @@ static CAN_vehicleState_E translateToCANState(app_vehicleState_state_E state)
 
     return ret;
 }
+
+#endif // if FEATURE_VEHICLESTATE_MODE == FDEFS_MODE_LEADER
 
 static CAN_sleepFollowerState_E translateToCANSleepableState(app_vehicleState_sleepable_E state)
 {
@@ -116,18 +119,18 @@ static void eval_sleep(void)
                                                 (vcfrontSleepable == CAN_SLEEPFOLLOWERSTATE_OK_TO_SLEEP);
 
     CANRX_MESSAGE_health_E   (*uds_clients[])(void) = {
-        CANRX_validate_func(VEH, UDSCLIENT_bmsbUdsRequest),
-        CANRX_validate_func(VEH, UDSCLIENT_bmsbUdsRequest),
-        CANRX_validate_func(VEH, UDSCLIENT_bmsw0UdsRequest),
-        CANRX_validate_func(VEH, UDSCLIENT_bmsw1UdsRequest),
-        CANRX_validate_func(VEH, UDSCLIENT_bmsw2UdsRequest),
-        CANRX_validate_func(VEH, UDSCLIENT_bmsw3UdsRequest),
-        CANRX_validate_func(VEH, UDSCLIENT_bmsw4UdsRequest),
-        CANRX_validate_func(VEH, UDSCLIENT_bmsw5UdsRequest),
-        CANRX_validate_func(VEH, UDSCLIENT_vcfrontUdsRequest),
-        CANRX_validate_func(VEH, UDSCLIENT_vcrearUdsRequest),
-        CANRX_validate_func(VEH, UDSCLIENT_swsUdsRequest),
-        CANRX_validate_func(VEH, UDSCLIENT_vcpduUdsRequest),
+        CANRX_getHealth_func(VEH, UDSCLIENT_bmsbUdsRequest),
+        CANRX_getHealth_func(VEH, UDSCLIENT_bmsbUdsRequest),
+        CANRX_getHealth_func(VEH, UDSCLIENT_bmsw0UdsRequest),
+        CANRX_getHealth_func(VEH, UDSCLIENT_bmsw1UdsRequest),
+        CANRX_getHealth_func(VEH, UDSCLIENT_bmsw2UdsRequest),
+        CANRX_getHealth_func(VEH, UDSCLIENT_bmsw3UdsRequest),
+        CANRX_getHealth_func(VEH, UDSCLIENT_bmsw4UdsRequest),
+        CANRX_getHealth_func(VEH, UDSCLIENT_bmsw5UdsRequest),
+        CANRX_getHealth_func(VEH, UDSCLIENT_vcfrontUdsRequest),
+        CANRX_getHealth_func(VEH, UDSCLIENT_vcrearUdsRequest),
+        CANRX_getHealth_func(VEH, UDSCLIENT_swsUdsRequest),
+        CANRX_getHealth_func(VEH, UDSCLIENT_vcpduUdsRequest),
     };
     bool                     canSleepUDS = true;
 
@@ -245,23 +248,15 @@ void app_vehicleState_run100Hz(void)
         app_vehicleState_delaySleep(BOOT_SLEEP_DISABLE_MS);
     }
 #else // FDEFS_MODE_LEADER
-    CAN_vehicleState_E  vehicleState = translateToCANState(vehicleState_data.state);
-    CAN_digitalStatus_E resetState   = CAN_DIGITALSTATUS_SNA;
+    CANRX_VEH_VCPDU_vehicleState_S state;
+    const bool                     valid = VEHICLESTATE_CANRX_MESSAGE(&state) == CANRX_MESSAGE_VALID;
+    vehicleState_data.faultReset = valid && (state.VCPDU_safetyReset == CAN_DIGITALSTATUS_ON);
 
-    if (VEHICLESTATE_CANRX_RESET_SWITCH(&resetState) == CANRX_MESSAGE_VALID)
-    {
-        vehicleState_data.faultReset = resetState == CAN_DIGITALSTATUS_ON;
-    }
-    else
-    {
-        vehicleState_data.faultReset = false;
-    }
-
-    if (VEHICLESTATE_CANRX_SIGNAL(&vehicleState) == CANRX_MESSAGE_VALID)
+    if (valid)
     {
         drv_timer_stop(&vehicleState_data.bootTimer);
 
-        switch (vehicleState)
+        switch (state.VCPDU_vehicleState)
         {
             case CAN_VEHICLESTATE_INIT:
                 vehicleState_data.state = VEHICLESTATE_INIT;

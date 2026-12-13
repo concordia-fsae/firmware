@@ -5,13 +5,19 @@ messages:
   VCPDU_faults:
   VCFRONT_faults:
   BMSB_faults:
-  VCFRONT_params:
-  VCFRONT_paramTcPid:
   VCREAR_faults:
-  VCREAR_request:
 signals:
   VCFRONT_launchControlState:
   VCPDU_vehicleState:
   VCPDU_safetyReset:
   VCPDU_crashSensorState:
   VCFRONT_gear:
+  VCFRONT_paramTcTireModelLimit:
+  VCFRONT_paramTcMapping:
+  VCFRONT_paramTcPidMax:
+  VCFRONT_paramTcILim:
+  VCFRONT_paramTcKp:
+  VCFRONT_paramTcKi:
+  VCFRONT_paramTcKd:
+  VCFRONT_paramTcTLeak:
+  VCREAR_fluxWeakeningCurrent:

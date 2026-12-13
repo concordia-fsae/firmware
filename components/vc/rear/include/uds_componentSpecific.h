@@ -5,7 +5,7 @@
 #pragma once
 
 #include "FeatureDefines_generated.h"
-#include "Yamcan.h"
+#include "NetworkDefines_generated.h"
 
 /******************************************************************************
  *                              D E F I N E S

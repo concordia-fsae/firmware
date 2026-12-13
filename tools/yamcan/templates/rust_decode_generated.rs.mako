@@ -64,7 +64,7 @@ for node in nodes:
 
         seen_message_idents = {message["ident"] for message in bus_messages[bus]}
         for _, message in node.received_msgs.items():
-            if bus not in message.source_buses:
+            if (bus, message.name) not in node.rx_fields_by_source:
                 continue
 
             duplicate_msg = message.node_ref.duplicateNode

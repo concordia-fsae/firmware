@@ -10,6 +10,7 @@ prebuilt_cxx_library(
     name = "headers",
     header_only = True,
     header_namespace = "",
+    exported_preprocessor_flags = ["-DRIG_ARCH_PROFILE=1"],
     exported_headers = {
         file.split("/")[-1]: file
         for file in glob(["c/*.h"])

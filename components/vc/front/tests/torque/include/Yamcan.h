@@ -18,36 +18,8 @@ typedef enum
 
 typedef enum
 {
-    SWS_requestTcKpInc = 0U,
-    SWS_requestTcKpDec,
-    SWS_requestTcKiInc,
-    SWS_requestTcKiDec,
-    SWS_requestTcKdInc,
-    SWS_requestTcKdDec,
-    SWS_requestTcMaxLimInc,
-    SWS_requestTcMaxLimDec,
-    SWS_requestTcILimInc,
-    SWS_requestTcILimDec,
-    SWS_requestTcTLeakMsInc,
-    SWS_requestTcTLeakMsDec,
-    SWS_requestTcTireModelLimit,
-    SWS_requestTcMappingInc,
-    SWS_requestTcMappingDec,
-    SWS_requestReverse,
-    SWS_requestRaceMode,
-    SWS_requestTorqueInc,
-    SWS_requestTorqueDec,
-    SWS_requestLaunchControl,
-    SWS_requestTractionControl,
-    SWS_requestRegenEnabled,
-    SWS_requestSlipInc,
-    SWS_requestSlipDec,
-    SWS_requestPreloadTorqueInc,
-    SWS_requestPreloadTorqueDec,
     VCPDU_lon,
     VCREAR_brakePressure,
-    VCPDU_vehicleState,
-    VCPDU_safetyReset,
 } CAN_signal_E;
 
 typedef enum
@@ -142,7 +114,45 @@ typedef struct
 } CANRX_rawMessage_S;
 
 CANRX_MESSAGE_health_E CANRX_get_signal(CAN_bus_E bus, CAN_signal_E signal, void* value);
-CANRX_MESSAGE_health_E CANRX_get_signal_digitalSna(CAN_digitalStatus_E* status);
 CANRX_rawMessage_S*    CANRX_get_rawMessage(CAN_bus_E bus, CAN_message_E message);
 
-#define CANRX_get_signal_func(bus, signal)    CANRX_get_signal_digitalSna
+
+typedef struct
+{
+    CAN_digitalStatus_E SWS_requestTcTireModelLimit;
+    CAN_digitalStatus_E SWS_requestReverse;
+    CAN_digitalStatus_E SWS_requestRaceMode;
+    CAN_digitalStatus_E SWS_requestTorqueInc;
+    CAN_digitalStatus_E SWS_requestTorqueDec;
+    CAN_digitalStatus_E SWS_requestLaunchControl;
+    CAN_digitalStatus_E SWS_requestTractionControl;
+    CAN_digitalStatus_E SWS_requestRegenEnabled;
+    CAN_digitalStatus_E SWS_requestSlipInc;
+    CAN_digitalStatus_E SWS_requestSlipDec;
+    CAN_digitalStatus_E SWS_requestPreloadTorqueInc;
+    CAN_digitalStatus_E SWS_requestPreloadTorqueDec;
+} CANRX_VEH_SWS_driverRequest_S;
+
+CANRX_MESSAGE_health_E stubMessage_SWS_driverRequest(CANRX_VEH_SWS_driverRequest_S* message);
+
+typedef struct
+{
+    CAN_digitalStatus_E SWS_requestTcKpInc;
+    CAN_digitalStatus_E SWS_requestTcKpDec;
+    CAN_digitalStatus_E SWS_requestTcKiInc;
+    CAN_digitalStatus_E SWS_requestTcKiDec;
+    CAN_digitalStatus_E SWS_requestTcKdInc;
+    CAN_digitalStatus_E SWS_requestTcKdDec;
+    CAN_digitalStatus_E SWS_requestTcMaxLimInc;
+    CAN_digitalStatus_E SWS_requestTcMaxLimDec;
+    CAN_digitalStatus_E SWS_requestTcILimInc;
+    CAN_digitalStatus_E SWS_requestTcILimDec;
+    CAN_digitalStatus_E SWS_requestTcTLeakMsInc;
+    CAN_digitalStatus_E SWS_requestTcTLeakMsDec;
+    CAN_digitalStatus_E SWS_requestTcMappingInc;
+    CAN_digitalStatus_E SWS_requestTcMappingDec;
+} CANRX_VEH_SWS_driverParamRequest_S;
+
+CANRX_MESSAGE_health_E stubMessage_SWS_driverParamRequest(CANRX_VEH_SWS_driverParamRequest_S* message);
+
+#define CANRX_get_message(bus, message, val)    stubMessage_ ## message(val)
