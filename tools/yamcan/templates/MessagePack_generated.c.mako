@@ -8,11 +8,11 @@
  *                             I N C L U D E S
  ******************************************************************************/
 
-#include "YamcanTypes.h"
-#include "MessagePack_generated.h"
-#include "NetworkDefines_generated.h"
-#include "SigTx.h"
+#include "YamcanNetwork.h"
+#include "YamcanTx.h"
+%if any(msg.from_bridge and not msg.unscheduled for node in nodes for msg in node.messages.values()):
 #include "YamcanRx.h"
+%endif
 #include "YamcanConfig.h"
 #include "CANIO_componentSpecific.h"
 #include "TemporaryStubbing.h"
@@ -39,7 +39,7 @@ bool CANTX_inject_${bus.upper()}_${msg.name}(const CAN_data_T *message)
     return true;
 }
 
-bool CANTX_inject_pending_${bus.upper()}_${msg.name}(void)
+bool CANTX_isInjectionPending_${bus.upper()}_${msg.name}(void)
 {
     return CANTX_inject_${bus.upper()}_${msg.name}_state.pending;
 }

@@ -1,10 +1,12 @@
 <%! from classes.Can import DiscreteValues %>
 /*
- * CANTypes_generated.h
- * Defines all DiscreteValue CAN Types on the network
+ * NetworkTypes_generated.h
+ * Signal enums, RX health, fault bit positions, and subscribed message value structs.
  */
 
 #pragma once
+
+#include "LIB_Types.h"
 
 <%
   faults_sent = []
@@ -69,6 +71,23 @@ typedef enum
 } CAN_${name}_E;
 %endfor
 
+%for node in nodes:
+  %for bus in node.on_buses:
+    %for msg in node.received_msgs.values():
+<%
+    if (bus, msg.name) not in node.rx_fields_by_source or (msg.node_ref.duplicateNode and msg.node_ref.offset):
+        continue
+    fields = node.rx_message_fields(bus, msg)
+%>\
+      %if fields:
+typedef struct
+{
+        %for field in fields:
+    ${field.c_type} ${msg.rx_name(field.name)};
+        %endfor
+} CANRX_${bus.upper()}_${msg.rx_name()}_S;
 
-
-
+      %endif
+    %endfor
+  %endfor
+%endfor

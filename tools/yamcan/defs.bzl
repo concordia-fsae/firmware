@@ -5,12 +5,10 @@ load("//tools/uv/defs.bzl", "uv_genrule", "uv_tool")
 load("//components/vehicle_platform:platforms.bzl", "PLATFORM", "platform_output_name", "platform_target_label")
 
 _GENERATED_HEADERS = {
-    "CANTypes_generated.h": "CANTypes_generated.h",
+    "NetworkTypes_generated.h": "NetworkTypes_generated.h",
     "MessagePack_generated.h": "MessagePack_generated.h",
     "MessageUnpack_generated.h": "MessageUnpack_generated.h",
     "NetworkDefines_generated.h": "NetworkDefines_generated.h",
-    "SigRx.h": "SigRx.h",
-    "SigTx.h": "SigTx.h",
     "TemporaryStubbing.h": "TemporaryStubbing.h",
     "YamcanShared.h": "YamcanShared.h",
 }
@@ -78,7 +76,9 @@ def generate_c_library(
         for header in _GENERATED_HEADERS.keys()
     }
     exported_headers["YamcanTypes.h"] = "//tools/yamcan:YamcanTypes.h"
+    exported_headers["YamcanNetwork.h"] = "//tools/yamcan:YamcanNetwork.h"
     exported_headers["YamcanRx.h"] = "//tools/yamcan:YamcanRx.h"
+    exported_headers["YamcanTx.h"] = "//tools/yamcan:YamcanTx.h"
     exported_headers["Yamcan.h"] = "//tools/yamcan:Yamcan.h"
     exported_headers["lib_atomic.h"] = "//embedded/libs:lib_atomic.h"
     if extra_exported_headers:

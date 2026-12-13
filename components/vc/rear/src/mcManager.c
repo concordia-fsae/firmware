@@ -19,7 +19,8 @@
 #include "lib_rateLimit.h"
 #include "lib_simpleFilter.h"
 #include "lib_utility.h"
-#include "Yamcan.h"
+#include "YamcanRx.h"
+#include "YamcanTx.h"
 
 /******************************************************************************
  *                             T Y P E D E F S
@@ -215,7 +216,7 @@ static bool sendEepromCommand(const CAN_pm100dxEepromAddress_E   address,
                               const CAN_pm100dxEepromRWCommand_E command,
                               const int16_t                      rawData)
 {
-    if (CANTX_inject_pending(VEH, TOOLING_mcEepromCommand))
+    if (CANTX_isInjectionPending(VEH, TOOLING_mcEepromCommand))
     {
         return false;
     }
@@ -548,7 +549,7 @@ float32_t mcManager_getvcRearTorqueLimit(void)
 
 bool mcManager_startResolverCalibration(void)
 {
-    bool eepromBusy = eepromCommandQueue.queued || CANTX_inject_pending(VEH, TOOLING_mcEepromCommand);
+    bool eepromBusy = eepromCommandQueue.queued || CANTX_isInjectionPending(VEH, TOOLING_mcEepromCommand);
     bool ret        = false;
 
     for (uint8_t i = 0U; i < (uint8_t)EEPROM_PARAMETER_COUNT; i++)

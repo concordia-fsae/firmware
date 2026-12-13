@@ -21,6 +21,7 @@
 #include "Module.h"
 #include "string.h"
 #include "task.h"
+#include "YamcanRx.h"
 
 /******************************************************************************
  *                              D E F I N E S

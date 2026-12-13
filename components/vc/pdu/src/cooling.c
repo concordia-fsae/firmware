@@ -13,6 +13,7 @@
 #include "drv_vn9008.h"
 #include "HW_tim.h"
 #include "Module.h"
+#include "YamcanRx.h"
 
 /******************************************************************************
  *                              D E F I N E S

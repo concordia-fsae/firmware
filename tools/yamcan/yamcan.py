@@ -1024,9 +1024,7 @@ def codegen(
                 "NetworkDefines_generated.h.mako",
                 {"nodes": [can_nodes[node]], "buses": can_bus_defs, "network": {}},
             ],
-            ["CANTypes_generated.h.mako", {"nodes": [can_nodes[node]]}],
-            ["SigTx.h.mako", {"nodes": [can_nodes[node]]}],
-            ["SigRx.h.mako", {"nodes": [can_nodes[node]]}],
+            ["NetworkTypes_generated.h.mako", {"nodes": [can_nodes[node]]}],
             ["TemporaryStubbing.h.mako", {"nodes": [can_nodes[node]]}],
         ]
         if rust_codegen:

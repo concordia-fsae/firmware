@@ -9,7 +9,7 @@
 
 // Firmware Includes
 #include "HW_intc.h"
-#include "Yamcan.h"
+#include "YamcanNetwork.h"
 
 /******************************************************************************
  *                              E X T E R N S

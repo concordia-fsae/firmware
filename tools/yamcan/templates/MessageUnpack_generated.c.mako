@@ -31,7 +31,6 @@
  ******************************************************************************/
 
 #include "YamcanRx.h"
-#include "SigRx.h"
 #include "YamcanConfig.h"
 #include "CANIO_componentSpecific.h"
 #include <string.h>
