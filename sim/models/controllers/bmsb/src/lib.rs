@@ -28,13 +28,6 @@ mod rust_model_generated {
     include!(env!("BMSB_YAMCAN_MODEL_RS"));
 }
 
-mod rust_decode_generated {
-    #![allow(non_camel_case_types)]
-    #![allow(non_snake_case)]
-    #![allow(non_upper_case_globals)]
-    include!(env!("BMSB_YAMCAN_DECODE_RS"));
-}
-
 use bindings::drv_inputAD_channelAnalog_E::DRV_INPUTAD_ANALOG_CS;
 use bindings::drv_inputAD_channelDigital_E::{
     DRV_INPUTAD_DIGITAL_BMS_IMD_RESET, DRV_INPUTAD_DIGITAL_BMS_STATUS_MEM,
@@ -120,6 +113,5 @@ rig_model_fault_abi!();
 rig_yamcan_network!(
     BMSB_CAN_NETWORK,
     rust_model_generated,
-    rust_decode_generated,
     yamcan
 );
