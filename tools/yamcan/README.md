@@ -72,12 +72,15 @@ layers and consume Yamcan's outputs.
 
 ## Transmitting messages
 
-A generated `CAN_<sender>_<message>_S` in `YamcanNetwork.h` contains the
-application fields of a message and is shared across its transmitting buses. Its `CANTX_<bus>_encode_<message>` function writes a
-complete payload and calculates the configured checksum. Supply the rolling
-counter for messages that define one. Rust exposes the same encoder through
-the generated `tx` module. Its `encode` method returns a SocketCAN data
-frame with the wire ID, extended-ID flag when applicable, DLC and bytes.
+Each `CAN_<sender>_<message>_S` in `YamcanNetwork.h` holds application values.
+`CANTX_<bus>_encode_<message>` encodes them into a `CAN_frame_S` with the
+bus, numeric identifier, DLC, RTR flag, and payload. Supply the rolling counter when the message
+defines one. The encoder calculates the configured checksum.
+
+In Rust, `tx::<Message>::encode` calls the same encoder and returns a
+`CanFrame`. All generated nodes share this type. Link `//tools/yamcan:socketcan` and pass the frame to
+`yamcan_socketcan::send_can_frame(&fd, &frame)` to send on an open CAN socket.
+STM32 and SocketCAN select extended format for IDs above 0x7ff at submission.
 
 ## Embedded RX decode modes
 
