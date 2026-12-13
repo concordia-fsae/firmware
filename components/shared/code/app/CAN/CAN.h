@@ -11,7 +11,7 @@
 
 #include "FreeRTOS_SWI.h"
 #include "HW_can_componentSpecific.h"
-#include "Yamcan.h"
+#include "YamcanNetwork.h"
 
 /******************************************************************************
  *                              E X T E R N S

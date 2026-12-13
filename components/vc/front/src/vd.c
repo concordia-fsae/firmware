@@ -11,8 +11,10 @@
 #include "lib_utility.h"
 #include "steeringAngle.h"
 #include "vd.h"
+#include "YamcanRx.h"
 
 #include <math.h>
+#include <string.h>
 
 /******************************************************************************
  *                              D E F I N E S

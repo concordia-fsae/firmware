@@ -9,12 +9,7 @@
  *                             I N C L U D E S
  ******************************************************************************/
 
-#include "YamcanTypes.h"
-
-#include "CANTypes_generated.h"
-#include "MessagePack_generated.h"
-#include "NetworkDefines_generated.h"
-#include "SigRx.h"
-#include "SigTx.h"
+#include "YamcanNetwork.h"
 #include "YamcanRx.h"
 #include "YamcanShared.h"
+#include "YamcanTx.h"

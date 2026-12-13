@@ -1,6 +1,7 @@
+<%namespace file="message_pack.mako" import="make_sigpack"/>\
 /*
  * MessagePack_generated.h
- * Header for can message stuff
+ * CAN transmit tables, injection API, and signal packing helpers.
  */
 
 #pragma once
@@ -9,17 +10,9 @@
  *                             I N C L U D E S
  ******************************************************************************/
 
-#include "YamcanTypes.h"
-#include "LIB_FloatTypes.h"
+#include "YamcanNetwork.h"
+#include "lib_atomic.h"
 #include "Utility.h"
-#include "NetworkDefines_generated.h"
-
-/******************************************************************************
- *                              D E F I N E S
- ******************************************************************************/
-
-#define CANTX_inject_pending(bus, message) (JOIN(JOIN3(CANTX_inject_pending_,bus,_),message)())
-#define CANTX_inject(bus, message, m) (JOIN(JOIN3(CANTX_inject_,bus,_),message)(m))
 
 /******************************************************************************
  *                              E X T E R N S
@@ -41,7 +34,34 @@ typedef struct
     %for msg in node.messages.values():
       %if bus in msg.source_buses and msg.injected_tx:
 bool CANTX_inject_${bus.upper()}_${msg.name}(const CAN_data_T *message);
-bool CANTX_inject_pending_${bus.upper()}_${msg.name}(void);
+bool CANTX_isInjectionPending_${bus.upper()}_${msg.name}(void);
+      %endif
+    %endfor
+  %endfor
+%endfor
+
+/******************************************************************************
+ *                         I N L I N E  S E T T E R S
+ ******************************************************************************/
+<%
+seen_sigpacks = set()
+%>\
+
+%for node in nodes:
+  %for bus in node.on_buses:
+    %for msg in node.messages.values():
+      %if bus in msg.source_buses:
+        %for signal in msg.signal_objs.values():
+<%
+sigpack_name = f"set_{bus.upper()}_{signal.message_ref.node_name}_{signal.get_name_nodeless()}"
+%>\
+          %if sigpack_name not in seen_sigpacks:
+<%
+seen_sigpacks.add(sigpack_name)
+%>\
+<%make_sigpack(bus, signal)%>\
+          %endif
+        %endfor
       %endif
     %endfor
   %endfor

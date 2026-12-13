@@ -46,7 +46,7 @@ rig_embedded_controller_model(
         "drv_currentSense_spec",
     ],
     enum_headers = [
-        "CANTypes_generated.h",
+        "YamcanNetwork.h",
         "HW_gpio_componentSpecific.h",
         "HW_spi.h",
         "HW_tim.h",

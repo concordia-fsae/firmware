@@ -30,7 +30,7 @@
 #include "LIB_Types.h"
 #include "Module.h"
 #include "ModuleDesc.h"
-#include "Yamcan.h"
+#include "YamcanNetwork.h"
 
 /******************************************************************************
  *                              D E F I N E S

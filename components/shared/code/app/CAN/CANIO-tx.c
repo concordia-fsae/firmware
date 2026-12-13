@@ -13,7 +13,7 @@
 #include "FreeRTOS_SWI.h"
 #include "HW_can.h"
 #include "ModuleDesc.h"
-#include "Yamcan.h"
+#include "YamcanTx.h"
 
 /******************************************************************************
  *          P R I V A T E  F U N C T I O N  P R O T O T Y P E S
