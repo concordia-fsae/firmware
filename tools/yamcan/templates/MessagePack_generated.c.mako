@@ -83,3 +83,26 @@ canTable_S CAN_table[CAN_BUS_COUNT] = {
   %endfor
 };
 %endfor
+
+/* Stateless message encoders. Each call initializes the complete payload. */
+#include "MessagePack_private.h"
+
+%for node in nodes:
+  %for bus in node.on_buses:
+    %for msg in node.messages.values():
+      %if bus in msg.source_buses and not msg.from_bridge:
+<%
+    fields = msg.get_non_val_sigs()
+    name = f"CAN_{msg.rx_name()}_S"
+    encode = f"CANTX_{bus.upper()}_encode_{msg.tx_id_name()}"
+    args = ([f"const {name} *values"] if fields else []) + (["uint8_t counter"] if msg.counter_sig else []) + ["CAN_data_T *message"]
+%>\
+void ${encode}(${", ".join(args)})
+{
+    ${encode}_payload(${"values, " if fields else ""}${"counter, " if msg.counter_sig else ""}message);
+}
+
+      %endif
+    %endfor
+  %endfor
+%endfor

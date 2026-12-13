@@ -221,10 +221,13 @@ static bool sendEepromCommand(const CAN_pm100dxEepromAddress_E   address,
         return false;
     }
 
-    CAN_data_T message = { 0 };
-    set(&message, VEH, TOOLING, eepromAddress, address);
-    set(&message, VEH, TOOLING, eepromCommand, command);
-    set(&message, VEH, TOOLING, eepromDataRaw, (uint32_t)(uint16_t)rawData);
+    CAN_data_T                          message = { 0 };
+    const CAN_TOOLING_mcEepromCommand_S values  = {
+        .TOOLING_eepromAddress = address,
+        .TOOLING_eepromCommand = command,
+        .TOOLING_eepromDataRaw = (uint32_t)(uint16_t)rawData,
+    };
+    CANTX_VEH_encode_TOOLING_mcEepromCommand(&values, &message);
 
     return CANTX_inject(VEH, TOOLING_mcEepromCommand, &message);
 }

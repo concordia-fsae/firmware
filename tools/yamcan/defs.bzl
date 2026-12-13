@@ -25,6 +25,7 @@ def _codegen_outs(rust_wrapper: bool = False):
     }
     outs["MessagePack_generated.c"] = ["generated/MessagePack_generated.c"]
     outs["MessageUnpack_generated.c"] = ["generated/MessageUnpack_generated.c"]
+    outs["MessagePack_private.h"] = ["generated/MessagePack_private.h"]
     outs["sources"] = _GENERATED_SOURCES
     if rust_wrapper:
         outs["lib.rs"] = ["generated/lib.rs"]
@@ -91,6 +92,7 @@ def generate_c_library(
         deps = library_deps if library_deps else [],
         header_namespace = "",
         srcs = srcs + ["//tools/yamcan:YamcanShared.c"],
+        headers = {"MessagePack_private.h": codegen_target + "[MessagePack_private.h]"},
         exported_headers = exported_headers,
         **kwargs
     )
