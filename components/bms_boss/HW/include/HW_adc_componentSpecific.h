@@ -28,9 +28,7 @@
 typedef enum
 {
     ADC_BANK_CHANNEL_CS,
-#if APP_VARIANT_ID == 1U
     ADC_BANK_CHANNEL_VPACK,
-#endif
     ADC_BANK_CHANNEL_MCU_TEMP,
     ADC_BANK_CHANNEL_COUNT,
 } HW_adcChannels_bank1_E;

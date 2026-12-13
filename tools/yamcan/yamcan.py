@@ -930,18 +930,17 @@ def process_receivers(bus: CanBus, node: CanNode):
                 RX_ITEM_SCHEMA.validate(definition)
                 if "sourceBuses" not in definition:
                     continue
-                if type(definition["sourceBuses"]) is list:
-                    if bus not in definition["sourceBuses"]:
-                        return
-
-                else:
-                    if definition["sourceBuses"] not in can_bus_defs:
+                source_buses = definition["sourceBuses"]
+                if isinstance(source_buses, str):
+                    source_buses = [source_buses]
+                for source_bus in source_buses:
+                    if source_bus not in can_bus_defs:
                         raise Exception(
-                            f"Source bus {definition['sourceBuses']} is not defined in the network."
+                            f"Source bus {source_bus} is not defined in the network."
                         )
             except Exception as e:
                 print(
-                    f"CAN message fuck reception definition for '{msg}' in node '{node.name}' is invalid."
+                    f"CAN message reception definition for '{msg}' in node '{node.name}' is invalid."
                 )
                 print(f"CAN RX Message Error: {e}")
                 error = True

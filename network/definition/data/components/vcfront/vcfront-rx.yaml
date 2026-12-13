@@ -1,6 +1,6 @@
 messages:
   UDSCLIENT_vcfrontUdsRequest:
-    sourceBuses: veh
+    sourceBuses: [veh, nose]
     unrecorded: true
   SWS_driverRequest:
     sourceBuses: veh

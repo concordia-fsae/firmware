@@ -44,14 +44,14 @@
 %for node in nodes:
   %for bus in node.on_buses:
 
-static const uint16_t CANRX_${bus.upper()}_unpackList[] = {
+static const uint16_t CANRX_${bus.upper()}_standardIds[] = {
     %for message in node.received_msgs:
       %if bus in node.received_msgs[message].source_buses and node.received_msgs[message].id <= 0x7ff:
     CAN_${bus.upper()}_${message}_ID,
       %endif
     %endfor
 };
-static const uint32_t CANRX_${bus.upper()}_unpackListExtID[] = {
+static const uint32_t CANRX_${bus.upper()}_extendedIds[] = {
     %for message in node.received_msgs:
       %if bus in node.received_msgs[message].source_buses and node.received_msgs[message].id > 0x7ff:
     CAN_${bus.upper()}_${message}_ID,
