@@ -1014,6 +1014,8 @@ def codegen(
             raise Exception(f"Error: Node not defined for node '{node}'")
 
         makos = [
+            ["TxSchedule_generated.c.mako", {"nodes": [can_nodes[node]]}],
+            ["TxSchedule_generated.h.mako", {"nodes": [can_nodes[node]]}],
             [
                 "MessagePack_generated.c.mako",
                 {"nodes": [can_nodes[node]], "rust_codegen": rust_codegen},
