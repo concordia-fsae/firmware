@@ -229,7 +229,7 @@ static bool sendEepromCommand(const CAN_pm100dxEepromAddress_E   address,
     };
     CANTX_VEH_encode_TOOLING_mcEepromCommand(&values, &message);
 
-    return CANTX_inject(VEH, TOOLING_mcEepromCommand, &message.data);
+    return CANTX_inject(&message);
 }
 
 static bool getEepromResponse(CAN_pm100dxEepromAddress_E * const   address,
