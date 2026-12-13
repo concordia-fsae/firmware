@@ -58,6 +58,16 @@ typedef union
     uint8_t  u8[8];
 } CAN_data_T;
 
+// Transport-independent classic CAN frame. id is the numeric arbitration ID.
+typedef struct
+{
+    CAN_data_T data;
+    uint32_t   id;
+    uint8_t    len;
+    bool       rtr;
+    uint8_t    bus;
+} CAN_frame_S;
+
 typedef struct
 {
     CAN_baudrate_E baudrate;

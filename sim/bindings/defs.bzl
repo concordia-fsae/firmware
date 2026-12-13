@@ -332,6 +332,7 @@ def rig_embedded_rust_model(
               " " +
               "rustc --edition=2024 --crate-name {} --crate-type cdylib ".format(crate) +
               "$(location :{}) ".format(src_target_name) +
+              "--extern yamcan_frame=$(location //tools/yamcan:frame-host) " +
               "-C opt-level=3 " +
               "-o $OUT " +
               _rust_link_args(link_deps, extra_link_args if extra_link_args else ["-lm"]),
@@ -345,7 +346,7 @@ def rig_embedded_rust_model(
         edition = "2024",
         srcs = [crate_root],
         env = _rust_test_env({RIG_RUNTIME_ENV: RIG_RUNTIME_SRC} | RIG_RUNTIME_RUST_ENV | rust_env),
-        deps = test_deps if test_deps != None else link_deps,
+        deps = ["//tools/yamcan:frame"] + (test_deps if test_deps != None else link_deps),
         visibility = test_visibility if test_visibility != None else visibility,
     )
 

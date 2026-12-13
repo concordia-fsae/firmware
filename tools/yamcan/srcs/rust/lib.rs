@@ -54,7 +54,6 @@ pub fn configure_iface(
 pub fn maybe_decode(
     binding_opt: Option<&BusBinding<Bus>>,
     frame: &CanFrame,
-    id_masked: u32,
     allow_empty_signals: bool,
     ignore_msg_filter: bool,
     msg_filters: &[String],
@@ -63,7 +62,6 @@ pub fn maybe_decode(
     yamcan::maybe_decode::<rust_decode_generated::GeneratedNetwork>(
         binding_opt,
         frame,
-        id_masked,
         allow_empty_signals,
         ignore_msg_filter,
         msg_filters,

@@ -95,17 +95,22 @@ canTable_S CAN_table[CAN_BUS_COUNT] = {
     fields = msg.get_non_val_sigs()
     name = f"CAN_{msg.rx_name()}_S"
     encode = f"CANTX_{bus.upper()}_encode_{msg.tx_id_name()}"
-    args = ([f"const {name} *values"] if fields else []) + (["uint8_t counter"] if msg.counter_sig else []) + ["CAN_data_T *message"]
+    args = ([f"const {name} *values"] if fields else []) + (["uint8_t counter"] if msg.counter_sig else []) + ["CAN_frame_S *frame"]
 %>\
 void ${encode}(${", ".join(args)})
 {
+    frame->id = CAN_${bus.upper()}_${msg.tx_id_name()}_ID;
+    frame->len = ${msg.length_bytes}U;
+    frame->rtr = false;
+    frame->bus = CAN_BUS_${bus.upper()};
+    CAN_data_T *message = &frame->data;
     ${encode}_payload(${"values, " if fields else ""}${"counter, " if msg.counter_sig else ""}message);
 }
 
         %if rust_codegen and any(field.discrete_values for field in fields):
 <%
     ffi_args = [f"{'int32_t' if field.discrete_values else field.c_type} {msg.rx_name(field.name)}" for field in fields]
-    ffi_args += (["uint8_t counter"] if msg.counter_sig else []) + ["CAN_data_T *message"]
+    ffi_args += (["uint8_t counter"] if msg.counter_sig else []) + ["CAN_frame_S *frame"]
 %>\
 void ${encode}_rust(${", ".join(ffi_args)})
 {
@@ -114,7 +119,7 @@ void ${encode}_rust(${", ".join(ffi_args)})
         .${msg.rx_name(field.name)} = ${f"({field.c_type})" if field.discrete_values else ""}${msg.rx_name(field.name)},
           %endfor
     };
-    ${encode}(&values, ${"counter, " if msg.counter_sig else ""}message);
+    ${encode}(&values, ${"counter, " if msg.counter_sig else ""}frame);
 }
 
         %endif

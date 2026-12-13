@@ -5369,10 +5369,9 @@ fn spawn_body_worker(
 fn decode_veh_frame(
     binding: &yamcan::BusBinding<yamcan::Bus>,
     frame: yamcan::CanFrame,
-    id: u32,
     tracked_controllers: &BTreeSet<String>,
 ) -> Option<NormalizedUpdate> {
-    let decoded = yamcan::maybe_decode(Some(binding), &frame, id, true, true, &[], &[])?;
+    let decoded = yamcan::maybe_decode(Some(binding), &frame, true, true, &[], &[])?;
     let seen_at_ms = now_ms();
     let members = decoded
         .members
@@ -5424,9 +5423,9 @@ fn run_can_worker(
     let mut writer = BufWriter::new(stdout.lock());
 
     loop {
-        let (frame, id) =
-            recv_veh_frame(&socket).with_context(|| format!("read error on {iface}"))?;
-        let Some(update) = decode_veh_frame(binding, frame, id, &tracked_controllers) else {
+        let frame =
+            recv_veh_frame(&socket, binding.bus as u8).with_context(|| format!("read error on {iface}"))?;
+        let Some(update) = decode_veh_frame(binding, frame, &tracked_controllers) else {
             continue;
         };
         serde_json::to_writer(&mut writer, &update).context("serializing worker update")?;
@@ -5548,7 +5547,7 @@ fn spawn_signal_broadcast_worker(
             }
         };
         loop {
-            let (frame, id) = match recv_veh_frame(&socket) {
+            let frame = match recv_veh_frame(&socket, binding.bus as u8) {
                 Ok(frame) => frame,
                 Err(error) => {
                     warn!("signal stream read error on {iface}: {error}");
@@ -5558,7 +5557,7 @@ fn spawn_signal_broadcast_worker(
             if signal_events.receiver_count() == 0 {
                 continue;
             }
-            let Some(event) = decode_signal_frame(&binding, frame, id) else {
+            let Some(event) = decode_signal_frame(&binding, frame) else {
                 continue;
             };
             if signal_events.receiver_count() == 0 {
@@ -5574,9 +5573,8 @@ fn spawn_signal_broadcast_worker(
 fn decode_signal_frame(
     binding: &yamcan::BusBinding<yamcan::Bus>,
     frame: yamcan::CanFrame,
-    id: u32,
 ) -> Option<SignalSampleEvent> {
-    let decoded = yamcan::maybe_decode(Some(binding), &frame, id, true, true, &[], &[])?;
+    let decoded = yamcan::maybe_decode(Some(binding), &frame, true, true, &[], &[])?;
     let members = decoded
         .members
         .into_iter()
@@ -5647,7 +5645,7 @@ fn open_raw_can_socket(iface: &str) -> io::Result<OwnedFd> {
     Ok(fd)
 }
 
-fn recv_veh_frame(fd: &OwnedFd) -> io::Result<(yamcan::CanFrame, u32)> {
+fn recv_veh_frame(fd: &OwnedFd, bus: u8) -> io::Result<yamcan::CanFrame> {
     loop {
         let mut raw: can_frame = unsafe { zeroed() };
         let mut name: sockaddr_can = unsafe { zeroed() };
@@ -5687,14 +5685,7 @@ fn recv_veh_frame(fd: &OwnedFd) -> io::Result<(yamcan::CanFrame, u32)> {
         } else {
             raw.can_id & CAN_SFF_MASK
         };
-        return Ok((
-            yamcan::CanFrame {
-                can_id: raw.can_id,
-                can_dlc: raw.can_dlc,
-                data: raw.data,
-            },
-            id,
-        ));
+        return Ok(yamcan::CanFrame::data_frame(bus, id, raw.can_dlc, raw.data));
     }
 }
 

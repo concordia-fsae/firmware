@@ -76,7 +76,7 @@ seen_sigpacks.add(sigpack_name)
 <%
     fields = msg.get_non_val_sigs()
     name = f"CAN_{msg.rx_name()}_S"
-    args = ([f"const {name} *values"] if fields else []) + (["uint8_t counter"] if msg.counter_sig else []) + ["CAN_data_T *message"]
+    args = ([f"const {name} *values"] if fields else []) + (["uint8_t counter"] if msg.counter_sig else []) + ["CAN_frame_S *frame"]
 %>\
 void CANTX_${bus.upper()}_encode_${msg.tx_id_name()}(${", ".join(args)});
 
