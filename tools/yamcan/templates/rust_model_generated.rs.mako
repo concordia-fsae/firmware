@@ -348,6 +348,8 @@ for node in nodes:
                 signal_entries.append(
                     {
                         "name": signal.name,
+                        "member": message.rx_name(signal.name),
+                        "field_type": enum_type or rust_type_and_convert(signal)[0],
                         "enum_name": signal.discrete_values.name if signal.discrete_values else None,
                         "enum_type": enum_type,
                         "unit": signal.unit.name if signal.unit else "",
@@ -365,6 +367,9 @@ for node in nodes:
             tx_bus_messages[bus].append(
                 {
                     "ident": msg_ident,
+                    "encode": f"CANTX_{bus.upper()}_encode_{message.tx_id_name()}",
+                    "counter": message.counter_sig is not None,
+                    "forwarded": message.from_bridge,
                     "name": message.name,
                     "id": message.id,
                     "len": message.length_bytes,
@@ -695,6 +700,57 @@ impl DecodedCanMessage for AnyMessage {
 %endfor
         }
     }
+}
+
+/// Complete caller-owned transmit values. Each encoder returns the wire ID,
+/// DLC and bytes, and can be used independently of the firmware scheduler.
+pub mod tx {
+    use super::*;
+    use crate::yamcan::{CanData, CanFrame};
+
+%for bus, messages in tx_bus_messages.items():
+  %for msg in messages:
+    %if not msg["forwarded"]:
+<%
+    fields = msg["signals"]
+    has_enum = any(f["enum_type"] for f in fields)
+    ty = rust_pascal(bus + "_" + msg["name"])
+    symbol = msg["encode"] + ("_rust" if has_enum else "")
+    ffi = ([f"v{i}: " + ("i32" if f["enum_type"] else f["field_type"]) for i, f in enumerate(fields)] if has_enum
+           else ([f"values: *const {ty}"] if fields else []))
+    args = (["self." + f["member"] + (".as_raw()" if f["enum_type"] else "") for f in fields] if has_enum
+            else (["self"] if fields else []))
+    if msg["counter"]:
+        ffi.append("counter: u8")
+        args.append("counter")
+%>\
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub struct ${ty} {
+      %for f in fields:
+        pub ${f["member"]}: ${f["field_type"]},
+      %endfor
+    }
+
+    impl ${ty} {
+        pub const ID: u32 = ${hex(msg["id"])};
+        pub const DLC: u8 = ${msg["len"]};
+
+        pub fn encode(&self${", counter: u8" if msg["counter"] else ""}) -> CanFrame {
+            unsafe extern "C" {
+                fn ${symbol}(${", ".join(ffi + ["message: *mut CanData"])});
+            }
+            let mut data = CanData { u64: 0 };
+            unsafe {
+                ${symbol}(${", ".join(args + ["&mut data"])});
+                CanFrame::data_frame(Self::ID, Self::DLC, data.u8)
+            }
+        }
+    }
+
+    %endif
+  %endfor
+%endfor
 }
 
 #[derive(Clone, Copy, Debug)]
