@@ -25,11 +25,8 @@ use conUDS::FlashStatus;
 use conUDS::SupportedResetTypes;
 use futures::StreamExt;
 use libc::{
-    bind, c_void, can_frame, if_nametoindex, iovec, msghdr, recvmsg, sa_family_t, sockaddr,
-    sockaddr_can, socket, socklen_t, AF_CAN, CAN_EFF_FLAG, CAN_EFF_MASK, CAN_ERR_FLAG, CAN_RAW,
-    CAN_RTR_FLAG, CAN_SFF_MASK, EINTR, SOCK_RAW, SOF_TIMESTAMPING_RAW_HARDWARE,
-    SOF_TIMESTAMPING_RX_HARDWARE, SOF_TIMESTAMPING_RX_SOFTWARE, SOF_TIMESTAMPING_SOFTWARE,
-    SOL_SOCKET, SO_TIMESTAMPING,
+    bind, c_void, if_nametoindex, sa_family_t, sockaddr, sockaddr_can, socket, socklen_t, AF_CAN,
+    CAN_RAW, SOCK_RAW,
 };
 use log::{debug, info, warn};
 use net_detec::{Client as MdnsClient, DiscoveryFilter};
@@ -5424,7 +5421,7 @@ fn run_can_worker(
 
     loop {
         let frame =
-            recv_veh_frame(&socket, binding.bus as u8).with_context(|| format!("read error on {iface}"))?;
+            yamcan_socketcan::recv_data_frame(&socket, binding.bus as u8).with_context(|| format!("read error on {iface}"))?;
         let Some(update) = decode_veh_frame(binding, frame, &tracked_controllers) else {
             continue;
         };
@@ -5547,7 +5544,7 @@ fn spawn_signal_broadcast_worker(
             }
         };
         loop {
-            let frame = match recv_veh_frame(&socket, binding.bus as u8) {
+            let frame = match yamcan_socketcan::recv_data_frame(&socket, binding.bus as u8) {
                 Ok(frame) => frame,
                 Err(error) => {
                     warn!("signal stream read error on {iface}: {error}");
@@ -5602,24 +5599,6 @@ fn open_raw_can_socket(iface: &str) -> io::Result<OwnedFd> {
     }
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
 
-    let ts_flags = SOF_TIMESTAMPING_RX_HARDWARE
-        | SOF_TIMESTAMPING_RAW_HARDWARE
-        | SOF_TIMESTAMPING_RX_SOFTWARE
-        | SOF_TIMESTAMPING_SOFTWARE;
-
-    let rc = unsafe {
-        libc::setsockopt(
-            fd.as_raw_fd(),
-            SOL_SOCKET,
-            SO_TIMESTAMPING,
-            &ts_flags as *const _ as *const c_void,
-            size_of::<i32>() as socklen_t,
-        )
-    };
-    if rc != 0 {
-        return Err(io::Error::last_os_error());
-    }
-
     let ifname = CString::new(iface)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid iface"))?;
     let ifindex = unsafe { if_nametoindex(ifname.as_ptr()) };
@@ -5643,50 +5622,6 @@ fn open_raw_can_socket(iface: &str) -> io::Result<OwnedFd> {
     }
 
     Ok(fd)
-}
-
-fn recv_veh_frame(fd: &OwnedFd, bus: u8) -> io::Result<yamcan::CanFrame> {
-    loop {
-        let mut raw: can_frame = unsafe { zeroed() };
-        let mut name: sockaddr_can = unsafe { zeroed() };
-        let mut iov = iovec {
-            iov_base: (&mut raw as *mut can_frame) as *mut c_void,
-            iov_len: size_of::<can_frame>(),
-        };
-        let mut cbuf = [0u8; 256];
-        let mut msg: msghdr = unsafe { zeroed() };
-        msg.msg_name = (&mut name as *mut sockaddr_can) as *mut c_void;
-        msg.msg_namelen = size_of::<sockaddr_can>() as socklen_t;
-        msg.msg_iov = &mut iov as *mut iovec;
-        msg.msg_iovlen = 1;
-        msg.msg_control = cbuf.as_mut_ptr() as *mut c_void;
-        msg.msg_controllen = cbuf.len();
-
-        let n = unsafe { recvmsg(fd.as_raw_fd(), &mut msg, 0) };
-        if n <= 0 {
-            let err = io::Error::last_os_error();
-            if err.raw_os_error() == Some(EINTR) {
-                continue;
-            }
-            return Err(err);
-        }
-        if n as usize != size_of::<can_frame>() {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "short CAN frame read",
-            ));
-        }
-        if (raw.can_id & (CAN_RTR_FLAG | CAN_ERR_FLAG)) != 0 {
-            continue;
-        }
-
-        let id = if (raw.can_id & CAN_EFF_FLAG) != 0 {
-            raw.can_id & CAN_EFF_MASK
-        } else {
-            raw.can_id & CAN_SFF_MASK
-        };
-        return Ok(yamcan::CanFrame::data_frame(bus, id, raw.can_dlc, raw.data));
-    }
 }
 
 fn is_fault_message(message_name: &str) -> bool {

@@ -213,23 +213,17 @@ impl EventProcessor {
     }
 
     fn handle_event(&mut self, binding: &BusBinding<Bus>, event: Event) {
-        let (_, bit_length) = crate::frame_id_and_bit_length(&event.frame);
+        let id_bits = if event.frame.can_id & libc::CAN_EFF_FLAG != 0 { 29 } else { 11 };
+        let estimated_bits = 43 + id_bits + u64::from(event.frame.can_dlc) * 8;
         let bandwidth_key = format!("{}:{}", binding.iface, binding.bus.as_str());
+        let bits = self.bandwidth_bits.entry(bandwidth_key).or_default();
+        *bits = bits.saturating_add(estimated_bits);
+
         if let Some(processed) = process_event(binding, &self.filters, event) {
-            self.bandwidth_bits
-                .entry(bandwidth_key)
-                .and_modify(|bits| *bits = bits.saturating_add(processed.bit_length as u64))
-                .or_insert(processed.bit_length as u64);
             for sink in &mut self.sinks {
                 sink.handle(&processed);
             }
-            return;
         }
-
-        self.bandwidth_bits
-            .entry(bandwidth_key)
-            .and_modify(|bits| *bits = bits.saturating_add(bit_length as u64))
-            .or_insert(bit_length as u64);
     }
 }
 
@@ -1142,7 +1136,7 @@ fn forward_frame_on_route(
     dest_fd: &OwnedFd,
     event: &Event,
 ) {
-    let (id_masked, _) = crate::frame_id_and_bit_length(&event.frame);
+    let id_masked = yamcan_socketcan::arbitration_id(&event.frame);
     if !route.forwards_id(id_masked) {
         return;
     }

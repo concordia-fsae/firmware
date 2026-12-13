@@ -2,8 +2,8 @@ use anyhow::{Context, Result, bail};
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use clap::Parser;
 use libc::{
-    AF_CAN, CAN_EFF_FLAG, CAN_ERR_FLAG, CAN_RAW, CAN_RTR_FLAG, CAN_SFF_MASK, EINTR, SOCK_RAW, bind,
-    c_void, can_frame, if_nametoindex, read, sa_family_t, sockaddr, sockaddr_can, socket,
+    AF_CAN, CAN_EFF_FLAG, CAN_RAW, CAN_RTR_FLAG, CAN_SFF_MASK, SOCK_RAW, bind,
+    c_void, if_nametoindex, sa_family_t, sockaddr, sockaddr_can, socket,
     socklen_t,
 };
 use log::{debug, info, warn};
@@ -158,7 +158,7 @@ fn main() -> Result<()> {
 
     let mut gate = ClockGate::default();
     loop {
-        let frame = recv_frame(&socket, binding.bus as u8)
+        let frame = yamcan_socketcan::recv_data_frame(&socket, binding.bus as u8)
             .with_context(|| format!("failed reading filtered GPS CAN frame on {}", opts.iface))?;
         let Some(decoded) = decode_message(&binding, &frame) else {
             continue;
@@ -215,12 +215,7 @@ fn decode_message(
     binding: &yamcan_clock::BusBinding<yamcan_clock::Bus>,
     frame: &yamcan_clock::CanFrame,
 ) -> Option<yamcan_clock::AnyMessage> {
-    let message = yamcan_clock::ReceivedCanMessage {
-        bus: binding.bus,
-        id: frame.id,
-        len: frame.len,
-        data: frame.data,
-    };
+    let message = yamcan_clock::ReceivedCanMessage::from_frame(binding.bus, frame)?;
 
     match <yamcan_clock::GeneratedNetwork as NetworkDecoder>::decode_received_message(message) {
         yamcan_clock::MessageDecodeResult::Decoded(message) => Some(message),
@@ -360,40 +355,4 @@ fn install_can_filters(fd: &OwnedFd, filter_ids: &[u32]) -> io::Result<()> {
     }
 
     Ok(())
-}
-
-fn recv_frame(fd: &OwnedFd, bus: u8) -> io::Result<yamcan_clock::CanFrame> {
-    loop {
-        let mut raw: can_frame = unsafe { zeroed() };
-        let n = unsafe {
-            read(
-                fd.as_raw_fd(),
-                &mut raw as *mut can_frame as *mut c_void,
-                size_of::<can_frame>(),
-            )
-        };
-        if n <= 0 {
-            let err = io::Error::last_os_error();
-            if err.raw_os_error() == Some(EINTR) {
-                continue;
-            }
-            return Err(err);
-        }
-        if n as usize != size_of::<can_frame>() {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "short CAN frame read",
-            ));
-        }
-        if (raw.can_id & (CAN_RTR_FLAG | CAN_ERR_FLAG)) != 0 {
-            continue;
-        }
-
-        let id = if (raw.can_id & CAN_EFF_FLAG) != 0 {
-            raw.can_id & libc::CAN_EFF_MASK
-        } else {
-            raw.can_id & CAN_SFF_MASK
-        };
-        return Ok(yamcan_clock::CanFrame::data_frame(bus, id, raw.can_dlc, raw.data));
-    }
 }

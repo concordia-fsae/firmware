@@ -82,6 +82,8 @@ does not match the configured bus, ID, DLC, and data-frame format.
 In Rust, `tx::<Message>::encode` calls the same encoder and returns a
 `CanFrame`. All generated nodes share this type. Link `//tools/yamcan:socketcan` and pass the frame to
 `yamcan_socketcan::send_can_frame(&fd, &frame)` to send on an open CAN socket.
+On receive, `yamcan_socketcan::recv_data_frame(&fd, bus)` reads the next data frame.
+Call `parse_can_frame(bus, &raw)` when the application already has a SocketCAN frame.
 STM32 and SocketCAN select extended format for IDs above 0x7ff at submission.
 
 For scheduled firmware sends, define `tx_<signal>()` to supply each value.
