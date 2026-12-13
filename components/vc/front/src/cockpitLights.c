@@ -51,13 +51,11 @@ static void cockpitLights_init(void)
 
 static void cockpitLights_periodic_10Hz(void)
 {
-    CAN_digitalStatus_E can_imd_status;
-    CAN_digitalStatus_E can_bms_status;
-    const bool          imd_light_valid = (CANRX_get_signal(VEH, BMSB_imdStatusMem, &can_imd_status) == CANRX_MESSAGE_VALID);
-    const bool          bms_light_valid = (CANRX_get_signal(VEH, BMSB_bmsStatusMem, &can_bms_status) == CANRX_MESSAGE_VALID);
-    const bool          sleeping        = app_vehicleState_sleeping();
+    CANRX_VEH_BMSB_ioStatus_S ioStatus;
+    const bool                ioValid  = CANRX_get_message(VEH, BMSB_ioStatus, &ioStatus) == CANRX_MESSAGE_VALID;
+    const bool                sleeping = app_vehicleState_sleeping();
 
-    if (sleeping || (imd_light_valid && (can_imd_status == CAN_DIGITALSTATUS_ON)))
+    if (sleeping || (ioValid && (ioStatus.BMSB_imdStatusMem == CAN_DIGITALSTATUS_ON)))
     {
         cockpitLights_data.imdState = false;
     }
@@ -66,7 +64,7 @@ static void cockpitLights_periodic_10Hz(void)
         cockpitLights_data.imdState = true;
     }
 
-    if (sleeping || (bms_light_valid && (can_bms_status == CAN_DIGITALSTATUS_ON)))
+    if (sleeping || (ioValid && (ioStatus.BMSB_bmsStatusMem == CAN_DIGITALSTATUS_ON)))
     {
         cockpitLights_data.bmsState = false;
     }

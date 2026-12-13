@@ -153,43 +153,6 @@ typedef enum
     PARAMVALUE_COUNT,
 } paramConfig_E;
 
-typedef struct
-{
-    CANRX_MESSAGE_health_E (*requestInc)(CAN_digitalStatus_E* status);
-    CANRX_MESSAGE_health_E (*requestDec)(CAN_digitalStatus_E* status);
-} paramValueConfig_S;
-
-static paramValueConfig_S     paramValues[PARAMVALUE_COUNT] = {
-    [PARAMVALUE_TC_KP] =       {
-        .requestInc = CANRX_get_signal_func(VEH, SWS_requestTcKpInc),
-        .requestDec = CANRX_get_signal_func(VEH, SWS_requestTcKpDec),
-    },
-    [PARAMVALUE_TC_KI] =       {
-        .requestInc = CANRX_get_signal_func(VEH, SWS_requestTcKiInc),
-        .requestDec = CANRX_get_signal_func(VEH, SWS_requestTcKiDec),
-    },
-    [PARAMVALUE_TC_KD] =       {
-        .requestInc = CANRX_get_signal_func(VEH, SWS_requestTcKdInc),
-        .requestDec = CANRX_get_signal_func(VEH, SWS_requestTcKdDec),
-    },
-    [PARAMVALUE_TC_MAX_LIM] =  {
-        .requestInc = CANRX_get_signal_func(VEH, SWS_requestTcMaxLimInc),
-        .requestDec = CANRX_get_signal_func(VEH, SWS_requestTcMaxLimDec),
-    },
-    [PARAMVALUE_TC_ILIM] =     {
-        .requestInc = CANRX_get_signal_func(VEH, SWS_requestTcILimInc),
-        .requestDec = CANRX_get_signal_func(VEH, SWS_requestTcILimDec),
-    },
-    [PARAMVALUE_TC_TLEAK_MS] = {
-        .requestInc = CANRX_get_signal_func(VEH, SWS_requestTcTLeakMsInc),
-        .requestDec = CANRX_get_signal_func(VEH, SWS_requestTcTLeakMsDec),
-    },
-};
-
-static CANRX_MESSAGE_health_E (*paramRequestStateCanSignal[PARAMSTATE_COUNT])(CAN_digitalStatus_E* status) = {
-    [PARAMSTATE_TC_TIRE_MODEL_LIMIT] = CANRX_get_signal_func(VEH, SWS_requestTcTireModelLimit),
-};
-
 TC_SET_100NM_PID(static const nvm_tcPid_S tcPid100NmDefault);
 TC_SET_150NM_PID(static const nvm_tcPid_S tcPid150NmDefault);
 
@@ -359,17 +322,11 @@ static tc_mapping_E tc_stepMapping(tc_mapping_E mapping, int16_t step)
     return mapping;
 }
 
-static bool tc_evaluateMappingRequest(void)
+static bool tc_evaluateMappingRequest(bool requestInc, bool requestDec)
 {
-    CAN_digitalStatus_E requestIncStatus = CAN_DIGITALSTATUS_SNA;
-    CAN_digitalStatus_E requestDecStatus = CAN_DIGITALSTATUS_SNA;
-    const bool          requestInc       = (CANRX_get_signal(VEH, SWS_requestTcMappingInc, &requestIncStatus) == CANRX_MESSAGE_VALID) &&
-                                           (requestIncStatus == CAN_DIGITALSTATUS_ON);
-    const bool          requestDec       = (CANRX_get_signal(VEH, SWS_requestTcMappingDec, &requestDecStatus) == CANRX_MESSAGE_VALID) &&
-                                           (requestDecStatus == CAN_DIGITALSTATUS_ON);
-    const bool          requestIncRising = requestInc && !torque_data.tcMappingIncActive;
-    const bool          requestDecRising = requestDec && !torque_data.tcMappingDecActive;
-    const int16_t       requestSum       = requestIncRising - requestDecRising;
+    const bool    requestIncRising = requestInc && !torque_data.tcMappingIncActive;
+    const bool    requestDecRising = requestDec && !torque_data.tcMappingDecActive;
+    const int16_t requestSum       = requestIncRising - requestDecRising;
 
     torque_data.tcMappingIncActive = requestInc;
     torque_data.tcMappingDecActive = requestDec;
@@ -384,16 +341,14 @@ static bool tc_evaluateMappingRequest(void)
     return false;
 }
 
-static bool evaluate_gear_change(float32_t accelerator_position, float32_t brake_position)
+static bool evaluate_gear_change(float32_t accelerator_position, float32_t brake_position, bool reverseRequested)
 {
-    bool                ret                       = false;
-    CAN_digitalStatus_E gear_change_request       = CAN_DIGITALSTATUS_SNA;
-    const bool          gear_change_was_requested = torque_data.gear_change_active;
+    bool            ret                       = false;
+    const bool      gear_change_was_requested = torque_data.gear_change_active;
 
-    torque_data.gear_change_active = (CANRX_get_signal(VEH, SWS_requestReverse, &gear_change_request) != CANRX_MESSAGE_SNA) &&
-                                     (gear_change_request == CAN_DIGITALSTATUS_ON);
-    const bool      gear_change_rising = !gear_change_was_requested && torque_data.gear_change_active;
-    const float32_t vehicleSpeed       = app_vehicleSpeed_getVehicleSpeed();
+    torque_data.gear_change_active = reverseRequested;
+    const bool      gear_change_rising        = !gear_change_was_requested && torque_data.gear_change_active;
+    const float32_t vehicleSpeed              = app_vehicleSpeed_getVehicleSpeed();
 #if FEATURE_IS_DISABLED(FEATURE_REVERSE)
     UNUSED(accelerator_position);
     UNUSED(brake_position);
@@ -426,20 +381,18 @@ static bool evaluate_gear_change(float32_t accelerator_position, float32_t brake
     return ret;
 }
 
-static bool evaluate_mode_change(float32_t brake_position)
+static bool evaluate_mode_change(float32_t brake_position, bool raceModeRequested)
 {
-    bool                ret                            = false;
-    CAN_digitalStatus_E race_mode_change_requested     = CAN_DIGITALSTATUS_SNA;
-    const bool          race_mode_change_was_requested = torque_data.race_mode_change_active;
+    bool            ret                            = false;
+    const bool      race_mode_change_was_requested = torque_data.race_mode_change_active;
 
-    torque_data.race_mode_change_active = (CANRX_get_signal(VEH, SWS_requestRaceMode, &race_mode_change_requested) != CANRX_MESSAGE_SNA) &&
-                                          (race_mode_change_requested == CAN_DIGITALSTATUS_ON);
-    const bool      race_mode_change_rising = !race_mode_change_was_requested && torque_data.race_mode_change_active;
+    torque_data.race_mode_change_active = raceModeRequested;
+    const bool      race_mode_change_rising        = !race_mode_change_was_requested && torque_data.race_mode_change_active;
 
-    const float32_t vehicleSpeed            = app_vehicleSpeed_getVehicleSpeed();
+    const float32_t vehicleSpeed                   = app_vehicleSpeed_getVehicleSpeed();
 
-    const bool      brakePedalPressed       = brake_position >= PEDAL_APPLIED_THRESHOLD;
-    const bool      vehicleStationary       = vehicleSpeed < VEHICLE_STOPPED_THRESHOLD;
+    const bool      brakePedalPressed              = brake_position >= PEDAL_APPLIED_THRESHOLD;
+    const bool      vehicleStationary              = vehicleSpeed < VEHICLE_STOPPED_THRESHOLD;
 
     if (race_mode_change_rising && brakePedalPressed && vehicleStationary)
     {
@@ -450,15 +403,10 @@ static bool evaluate_mode_change(float32_t brake_position)
     return ret;
 }
 
-static float32_t evaluate_torque_max(void)
+static float32_t evaluate_torque_max(bool torque_inc_active, bool torque_dec_active)
 {
-    nvm_tcPid_S         * pid                 = tc_getActivePid();
-    float32_t           torque_request_max    = (float32_t)pid->maxTorqueNm;
-    CAN_digitalStatus_E torque_change_request = CAN_DIGITALSTATUS_SNA;
-    const bool          torque_inc_active     = (CANRX_get_signal(VEH, SWS_requestTorqueInc, &torque_change_request) != CANRX_MESSAGE_SNA) &&
-                                                (torque_change_request == CAN_DIGITALSTATUS_ON);
-    const bool          torque_dec_active     = (CANRX_get_signal(VEH, SWS_requestTorqueDec, &torque_change_request) != CANRX_MESSAGE_SNA) &&
-                                                (torque_change_request == CAN_DIGITALSTATUS_ON);
+    nvm_tcPid_S * pid              = tc_getActivePid();
+    float32_t   torque_request_max = (float32_t)pid->maxTorqueNm;
 
     if (torque_inc_active ^ torque_dec_active)
     {
@@ -485,7 +433,7 @@ static float32_t evaluate_torque_max(void)
     return torque_request_max;
 }
 
-static void evaluate_launch_control(float32_t accelerator_position, float32_t brake_position, bool bppc_ok)
+static void evaluate_launch_control(float32_t accelerator_position, float32_t brake_position, bool bppc_ok, bool launchRequested)
 {
     bool launchRejected = false;
 
@@ -498,11 +446,9 @@ static void evaluate_launch_control(float32_t accelerator_position, float32_t br
 
         case LC_STATE_INACTIVE:
         {
-            CAN_digitalStatus_E launch_control_requested          = CAN_DIGITALSTATUS_SNA;
-            const bool          launch_control_request_was_active = torque_data.torque_control_request_active;
-            torque_data.torque_control_request_active = (CANRX_get_signal(VEH, SWS_requestLaunchControl, &launch_control_requested) != CANRX_MESSAGE_SNA) &&
-                                                        (launch_control_requested == CAN_DIGITALSTATUS_ON);
-            const bool          launch_control_request_rising     = !launch_control_request_was_active && torque_data.torque_control_request_active;
+            const bool launch_control_request_was_active = torque_data.torque_control_request_active;
+            torque_data.torque_control_request_active = launchRequested;
+            const bool launch_control_request_rising     = !launch_control_request_was_active && torque_data.torque_control_request_active;
 
             if (drv_timer_getState(&torque_data.launch_control_timer) == DRV_TIMER_EXPIRED)
             {
@@ -610,6 +556,7 @@ static void evaluate_launch_control(float32_t accelerator_position, float32_t br
     UNUSED(accelerator_position);
     UNUSED(brake_position);
     UNUSED(bppc_ok);
+    UNUSED(launchRequested);
 #endif // if FEATURE_IS_ENABLED(FEATURE_LAUNCH_CONTROL)
 
     if ((torque_data.launchControlState != LC_STATE_INACTIVE) &&
@@ -653,29 +600,28 @@ static float32_t calc_traction_control_reduction(float32_t target_slip, float32_
     return torque_data.tractionControlPID.y;
 }
 
-static float32_t evaluate_traction_control(void)
+static float32_t evaluate_traction_control(bool requested)
 {
     const uint32_t  timestamp = HW_TIM_getTimeMS();
     const float32_t dt        = ((float32_t)(timestamp - torque_data.lastTimeampMS)) / 1000.0f;
 
     torque_data.lastTimeampMS = timestamp;
 
-    const float32_t               rawSlip                    = app_vehicleSpeed_getAxleSlip(AXLE_REAR);
-    float32_t                     slip                       = isfinite(rawSlip) ? rawSlip : 0.0f;
-    float32_t                     multiplier                 = 0.0f;
-    torque_tractionControlState_E nextState                  = TC_STATE_ERROR;
+    const float32_t               rawSlip    = app_vehicleSpeed_getAxleSlip(AXLE_REAR);
+    float32_t                     slip       = isfinite(rawSlip) ? rawSlip : 0.0f;
+    float32_t                     multiplier = 0.0f;
+    torque_tractionControlState_E nextState  = TC_STATE_ERROR;
 
 #if FEATURE_IS_ENABLED(FEATURE_TRACTION_CONTROL)
-    CAN_digitalStatus_E           traction_control_requested = CAN_DIGITALSTATUS_SNA;
-    bool                          requested                  = (CANRX_get_signal(VEH, SWS_requestTractionControl, &traction_control_requested) != CANRX_MESSAGE_SNA) &&
-                                                               (traction_control_requested == CAN_DIGITALSTATUS_ON);
-    const bool                    tcAllowed                  = (torque_data.gear == GEAR_F) &&
-                                                               (torque_data.race_mode == RACEMODE_ENABLED);
+    const bool                    tcAllowed  = (torque_data.gear == GEAR_F) &&
+                                               (torque_data.race_mode == RACEMODE_ENABLED);
     if (requested)
     {
         nextState = tcAllowed ? TC_STATE_ACTIVE : TC_STATE_LOCKOUT;
     }
     else
+#else
+    UNUSED(requested);
 #endif // if FEATURE_IS_ENABLED(FEATURE_TRACTION_CONTROL)
     {
         nextState = TC_STATE_INACTIVE;
@@ -700,21 +646,19 @@ static float32_t evaluate_traction_control(void)
     return multiplier;
 }
 
-static void evaluateRegenEnabled(float32_t accelPosition, float32_t brakePosition)
+static void evaluateRegenEnabled(float32_t accelPosition, float32_t brakePosition, bool requested)
 {
-    bool                regenAllowed = false;
+    bool            regenAllowed = false;
 
 #if FEATURE_IS_ENABLED(FEATURE_REGEN)
-    CAN_digitalStatus_E regenEnabled = CAN_DIGITALSTATUS_SNA;
-    bool                requested    = (CANRX_get_signal(VEH, SWS_requestRegenEnabled, &regenEnabled) != CANRX_MESSAGE_SNA) &&
-                                       (regenEnabled == CAN_DIGITALSTATUS_ON);
-    const float32_t     vehicleSpeed = app_vehicleSpeed_getVehicleSpeed();
+    const float32_t vehicleSpeed = app_vehicleSpeed_getVehicleSpeed();
 
     torque_data.regenEnabled = requested && (torque_data.gear == GEAR_F) &&
                                (accelPosition < REGEN_ACCEL_CUTOFF);
     regenAllowed             = torque_data.regenEnabled && (vehicleSpeed > REGEN_SPEED_CUTOFF_MPS);
 #else
     UNUSED(accelPosition);
+    UNUSED(requested);
     torque_data.regenEnabled = false;
 #endif // if FEATURE_IS_ENABLED(FEATURE_REGEN)
 
@@ -741,14 +685,9 @@ static void evaluateRegenEnabled(float32_t accelPosition, float32_t brakePositio
     }
 }
 
-static void evaluate_slip_request(void)
+static void evaluate_slip_request(bool slip_inc_active, bool slip_dec_active)
 {
-    float32_t           slip_request        = torque_data.slip_request;
-    CAN_digitalStatus_E slip_change_request = CAN_DIGITALSTATUS_SNA;
-    const bool          slip_inc_active     = (CANRX_get_signal(VEH, SWS_requestSlipInc, &slip_change_request) != CANRX_MESSAGE_SNA) &&
-                                              (slip_change_request == CAN_DIGITALSTATUS_ON);
-    const bool          slip_dec_active     = (CANRX_get_signal(VEH, SWS_requestSlipDec, &slip_change_request) != CANRX_MESSAGE_SNA) &&
-                                              (slip_change_request == CAN_DIGITALSTATUS_ON);
+    float32_t slip_request = torque_data.slip_request;
 
     if (slip_inc_active ^ slip_dec_active)
     {
@@ -783,14 +722,9 @@ static void evaluate_sleepable(float32_t accelerator_position, float32_t brake_p
     }
 }
 
-static void evaluate_preload_torque(void)
+static void evaluate_preload_torque(bool torque_inc_active, bool torque_dec_active)
 {
-    float32_t           torque_request        = torque_data.torquePreload;
-    CAN_digitalStatus_E torque_change_request = CAN_DIGITALSTATUS_SNA;
-    const bool          torque_inc_active     = (CANRX_get_signal(VEH, SWS_requestPreloadTorqueInc, &torque_change_request) != CANRX_MESSAGE_SNA) &&
-                                                (torque_change_request == CAN_DIGITALSTATUS_ON);
-    const bool          torque_dec_active     = (CANRX_get_signal(VEH, SWS_requestPreloadTorqueDec, &torque_change_request) != CANRX_MESSAGE_SNA) &&
-                                                (torque_change_request == CAN_DIGITALSTATUS_ON);
+    float32_t torque_request = torque_data.torquePreload;
 
     if (torque_inc_active ^ torque_dec_active)
     {
@@ -813,42 +747,45 @@ static void evaluate_preload_torque(void)
     }
 }
 
-static void tcEvaluateParams(void)
+static int8_t requestStep(CAN_digitalStatus_E inc, CAN_digitalStatus_E dec)
 {
-    const drv_timer_state_E timerChangeState  = drv_timer_getState(&torque_data.paramTcChangeTimer);
-    const drv_timer_state_E timerSaveState    = drv_timer_getState(&torque_data.paramTcSaveTimer);
-    bool                    paramValueChanged = false;
-    const bool              mappingChanged    = tc_evaluateMappingRequest();
-    nvm_tcPid_S             * activePid       = tc_getActivePid();
-    const bool              activePidSaved    = tc_isCustomMappingSelected();
+    return (int8_t)((inc == CAN_DIGITALSTATUS_ON) - (dec == CAN_DIGITALSTATUS_ON));
+}
 
-    for (uint8_t i = 0U; i < PARAMSTATE_COUNT; i++)
+static void tcEvaluateParams(bool tireModelRequested)
+{
+    CANRX_VEH_SWS_driverParamRequest_S params;
+    const bool                         valid             = CANRX_get_message(VEH, SWS_driverParamRequest, &params) == CANRX_MESSAGE_VALID;
+    const drv_timer_state_E            timerChangeState  = drv_timer_getState(&torque_data.paramTcChangeTimer);
+    const drv_timer_state_E            timerSaveState    = drv_timer_getState(&torque_data.paramTcSaveTimer);
+    bool                               paramValueChanged = false;
+    const bool                         mappingChanged    = tc_evaluateMappingRequest(
+        valid && (params.SWS_requestTcMappingInc == CAN_DIGITALSTATUS_ON),
+        valid && (params.SWS_requestTcMappingDec == CAN_DIGITALSTATUS_ON));
+    nvm_tcPid_S                        * activePid       = tc_getActivePid();
+    const bool                         activePidSaved    = tc_isCustomMappingSelected();
+
+    const bool                         wasRequested      = FLAG_get(torque_data.tcParamsWasRequested, PARAMSTATE_TC_TIRE_MODEL_LIMIT);
+
+    if (tireModelRequested && !wasRequested)
     {
-        CAN_digitalStatus_E request         = CAN_DIGITALSTATUS_SNA;
-        const bool          wasRequested    = FLAG_get(torque_data.tcParamsWasRequested, i);
-        const bool          isRequested     = (paramRequestStateCanSignal[i](&request) == CANRX_MESSAGE_VALID) &&
-                                              (request == CAN_DIGITALSTATUS_ON);
-        const bool          isRisingRequest = isRequested && !wasRequested;
-        const bool          isParamSet      = FLAG_get(tcParamState_data.params, i);
-
-        FLAG_assign(tcParamState_data.params, i, isRisingRequest ^ isParamSet);
-
-        if (isRisingRequest)
-        {
-            lib_nvm_requestWrite(NVM_ENTRYID_TC_PARAMSTATE);
-        }
-
-        FLAG_assign(torque_data.tcParamsWasRequested, i, isRequested);
+        const bool enabled = FLAG_get(tcParamState_data.params, PARAMSTATE_TC_TIRE_MODEL_LIMIT);
+        FLAG_assign(tcParamState_data.params, PARAMSTATE_TC_TIRE_MODEL_LIMIT, !enabled);
+        lib_nvm_requestWrite(NVM_ENTRYID_TC_PARAMSTATE);
     }
+    FLAG_assign(torque_data.tcParamsWasRequested, PARAMSTATE_TC_TIRE_MODEL_LIMIT, tireModelRequested);
 
+    const int8_t steps[PARAMVALUE_COUNT] = {
+        [PARAMVALUE_TC_KP]       = requestStep(params.SWS_requestTcKpInc,      params.SWS_requestTcKpDec),
+        [PARAMVALUE_TC_KI]       = requestStep(params.SWS_requestTcKiInc,      params.SWS_requestTcKiDec),
+        [PARAMVALUE_TC_KD]       = requestStep(params.SWS_requestTcKdInc,      params.SWS_requestTcKdDec),
+        [PARAMVALUE_TC_MAX_LIM]  = requestStep(params.SWS_requestTcMaxLimInc,  params.SWS_requestTcMaxLimDec),
+        [PARAMVALUE_TC_ILIM]     = requestStep(params.SWS_requestTcILimInc,    params.SWS_requestTcILimDec),
+        [PARAMVALUE_TC_TLEAK_MS] = requestStep(params.SWS_requestTcTLeakMsInc, params.SWS_requestTcTLeakMsDec),
+    };
     for (uint8_t i = 0U; i < PARAMVALUE_COUNT; i++)
     {
-        CAN_digitalStatus_E request    = CAN_DIGITALSTATUS_SNA;
-        const bool          requestInc = (paramValues[i].requestInc(&request) == CANRX_MESSAGE_VALID) &&
-                                         (request == CAN_DIGITALSTATUS_ON);
-        const bool          requestDec = (paramValues[i].requestDec(&request) == CANRX_MESSAGE_VALID) &&
-                                         (request == CAN_DIGITALSTATUS_ON);
-        const int16_t       requestSum = requestInc - requestDec;
+        const int16_t requestSum = valid ? steps[i] : 0;
 
         paramValueChanged |= requestSum != 0U;
 
@@ -1380,25 +1317,43 @@ static void torque_init(void)
 
 static void torque_periodic_100Hz(void)
 {
-    tcEvaluateParams();
-    const float32_t    accelerator_position = apps_getPedalPosition();
-    const float32_t    brake_position       = bppc_getPedalPosition();
-    const bppc_state_E bppc_ok              = bppc_getState() == BPPC_OK;
+    CANRX_VEH_SWS_driverRequest_S requests;
+    const CANRX_MESSAGE_health_E  health               = CANRX_get_message(VEH, SWS_driverRequest, &requests);
+    const bool                    available            = health != CANRX_MESSAGE_SNA;
+
+    tcEvaluateParams((health == CANRX_MESSAGE_VALID) && (requests.SWS_requestTcTireModelLimit == CAN_DIGITALSTATUS_ON));
+    const float32_t               accelerator_position = apps_getPedalPosition();
+    const float32_t               brake_position       = bppc_getPedalPosition();
+    const bppc_state_E            bppc_ok              = bppc_getState() == BPPC_OK;
     torque_data.state = (app_vehicleState_getState() == VEHICLESTATE_TS_RUN) ? TORQUE_ACTIVE : TORQUE_INACTIVE;
     evaluate_sleepable(accelerator_position, brake_position);
 
-    const bool gear_change = evaluate_gear_change(accelerator_position, brake_position);
-    const bool mode_change = evaluate_mode_change(brake_position);
-    evaluate_slip_request();
-    evaluate_preload_torque();
+    const bool gear_change = evaluate_gear_change(
+        accelerator_position, brake_position,
+        available && (requests.SWS_requestReverse == CAN_DIGITALSTATUS_ON));
+    const bool mode_change = evaluate_mode_change(
+        brake_position,
+        available && (requests.SWS_requestRaceMode == CAN_DIGITALSTATUS_ON));
+    evaluate_slip_request(
+        available && (requests.SWS_requestSlipInc == CAN_DIGITALSTATUS_ON),
+        available && (requests.SWS_requestSlipDec == CAN_DIGITALSTATUS_ON));
+    evaluate_preload_torque(
+        available && (requests.SWS_requestPreloadTorqueInc == CAN_DIGITALSTATUS_ON),
+        available && (requests.SWS_requestPreloadTorqueDec == CAN_DIGITALSTATUS_ON));
 
-    evaluate_launch_control(accelerator_position, brake_position, bppc_ok);
-    evaluateRegenEnabled(accelerator_position, brake_position);
-    torque_data.torqueReduction = evaluate_traction_control();
+    evaluate_launch_control(
+        accelerator_position, brake_position, bppc_ok,
+        available && (requests.SWS_requestLaunchControl == CAN_DIGITALSTATUS_ON));
+    evaluateRegenEnabled(
+        accelerator_position, brake_position,
+        available && (requests.SWS_requestRegenEnabled == CAN_DIGITALSTATUS_ON));
+    torque_data.torqueReduction = evaluate_traction_control(available && (requests.SWS_requestTractionControl == CAN_DIGITALSTATUS_ON));
 
-    float32_t torque_request_max = evaluate_torque_max();
-    torque_request_max          = (torque_data.race_mode != RACEMODE_ENABLED) ? DEFAULT_TORQUE_PITS : torque_request_max;
-    torque_request_max          = (torque_data.gear != GEAR_F) ? DEFAULT_TORQUE_LIMIT_REVERSE : torque_request_max;
+    float32_t torque_request_max = evaluate_torque_max(
+        available && (requests.SWS_requestTorqueInc == CAN_DIGITALSTATUS_ON),
+        available && (requests.SWS_requestTorqueDec == CAN_DIGITALSTATUS_ON));
+    torque_request_max = (torque_data.race_mode != RACEMODE_ENABLED) ? DEFAULT_TORQUE_PITS : torque_request_max;
+    torque_request_max = (torque_data.gear != GEAR_F) ? DEFAULT_TORQUE_LIMIT_REVERSE : torque_request_max;
 
     if (gear_change || mode_change || !bppc_ok)
     {

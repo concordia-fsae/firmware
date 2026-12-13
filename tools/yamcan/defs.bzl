@@ -78,6 +78,7 @@ def generate_c_library(
         for header in _GENERATED_HEADERS.keys()
     }
     exported_headers["YamcanTypes.h"] = "//tools/yamcan:YamcanTypes.h"
+    exported_headers["YamcanRx.h"] = "//tools/yamcan:YamcanRx.h"
     exported_headers["Yamcan.h"] = "//tools/yamcan:Yamcan.h"
     exported_headers["lib_atomic.h"] = "//embedded/libs:lib_atomic.h"
     if extra_exported_headers:

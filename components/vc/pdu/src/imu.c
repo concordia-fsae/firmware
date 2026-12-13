@@ -1182,13 +1182,11 @@ static void imu100Hz_PRD(void)
 
     if (imu.operatingMode == RUNNING)
     {
-        CAN_digitalStatus_E tmp                = CAN_DIGITALSTATUS_SNA;
-        const bool          calibrate          = (CANRX_get_signal(VEH, SWS_requestCalibImu, &tmp) == CANRX_MESSAGE_VALID) &&
-                                                 (tmp == CAN_DIGITALSTATUS_ON);
-        const bool          yawCalibrate       = (CANRX_get_signal(VEH, SWS_requestCalibImuYaw, &tmp) == CANRX_MESSAGE_VALID) &&
-                                                 (tmp == CAN_DIGITALSTATUS_ON);
-        const bool          imuSelfTestRequest = (CANRX_get_signal(VEH, SWS_requestImuSelfTest, &tmp) == CANRX_MESSAGE_VALID) &&
-                                                 (tmp == CAN_DIGITALSTATUS_ON);
+        CANRX_VEH_SWS_driverRequest_S requests;
+        const bool                    valid              = CANRX_get_message(VEH, SWS_driverRequest, &requests) == CANRX_MESSAGE_VALID;
+        const bool                    calibrate          = valid && (requests.SWS_requestCalibImu == CAN_DIGITALSTATUS_ON);
+        const bool                    yawCalibrate       = valid && (requests.SWS_requestCalibImuYaw == CAN_DIGITALSTATUS_ON);
+        const bool                    imuSelfTestRequest = valid && (requests.SWS_requestImuSelfTest == CAN_DIGITALSTATUS_ON);
 
         if (calibrate)
         {

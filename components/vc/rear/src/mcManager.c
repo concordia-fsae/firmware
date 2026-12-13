@@ -232,36 +232,26 @@ static bool getEepromResponse(CAN_pm100dxEepromAddress_E * const   address,
                               CAN_pm100dxEepromRWCommand_E * const command,
                               int16_t * const                      rawData)
 {
-    const bool eepromActive = CANRX_validate(VEH, PM100DX_eepromResponse) == CANRX_MESSAGE_VALID;
+    CANRX_VEH_PM100DX_eepromResponse_S response;
 
-    if (!eepromActive)
-    {
-        return false;
-    }
-
-    CAN_pm100dxEepromAddress_E   parameter     = (CAN_pm100dxEepromAddress_E)0U;
-    CAN_pm100dxEepromRWCommand_E eepromCommand = CAN_PM100DXEEPROMRWCOMMAND_READ;
-    uint16_t                     data          = 0U;
-    (void)CANRX_get_signal(VEH, PM100DX_eepromAddress, &parameter);
-    (void)CANRX_get_signal(VEH, PM100DX_eepromCommand, &eepromCommand);
-    (void)CANRX_get_signal(VEH, PM100DX_eepromDataRaw, &data);
-
-    if ((uint32_t)parameter == 0U)
+    if ((CANRX_get_message(VEH, PM100DX_eepromResponse, &response) != CANRX_MESSAGE_VALID) ||
+        ((uint32_t)response.PM100DX_eepromAddress == 0U)
+        )
     {
         return false;
     }
 
     if (address != NULL)
     {
-        *address = parameter;
+        *address = response.PM100DX_eepromAddress;
     }
     if (command != NULL)
     {
-        *command = eepromCommand;
+        *command = response.PM100DX_eepromCommand;
     }
     if (rawData != NULL)
     {
-        *rawData = (int16_t)data;
+        *rawData = (int16_t)response.PM100DX_eepromDataRaw;
     }
 
     return true;
@@ -455,12 +445,11 @@ static void updateFluxWeakeningCurrentRequest(const int16_t requestSum)
 
 static void evaluateFluxWeakeningCurrent(void)
 {
-    CAN_digitalStatus_E request    = CAN_DIGITALSTATUS_SNA;
-    const bool          requestInc = (CANRX_get_signal(VEH, SWS_requestFluxWeakeningCurrentInc, &request) == CANRX_MESSAGE_VALID) &&
-                                     (request == CAN_DIGITALSTATUS_ON);
-    const bool          requestDec = (CANRX_get_signal(VEH, SWS_requestFluxWeakeningCurrentDec, &request) == CANRX_MESSAGE_VALID) &&
-                                     (request == CAN_DIGITALSTATUS_ON);
-    const int16_t       requestSum = (int16_t)((requestInc ? 1 : 0) - (requestDec ? 1 : 0));
+    CANRX_VEH_SWS_driverParamRequest_S requests;
+    const bool                         valid      = CANRX_get_message(VEH, SWS_driverParamRequest, &requests) == CANRX_MESSAGE_VALID;
+    const bool                         requestInc = valid && (requests.SWS_requestFluxWeakeningCurrentInc == CAN_DIGITALSTATUS_ON);
+    const bool                         requestDec = valid && (requests.SWS_requestFluxWeakeningCurrentDec == CAN_DIGITALSTATUS_ON);
+    const int16_t                      requestSum = (int16_t)((requestInc ? 1 : 0) - (requestDec ? 1 : 0));
 
     if (!mcManager_data.clear_faults && !mcManager_data.calibrating)
     {
@@ -649,11 +638,12 @@ static void mcManager_periodic_100Hz(void)
     voltage_valid   = CANRX_get_signal(VEH, BMSB_packVoltage, &BMSB_voltage) == CANRX_MESSAGE_VALID;
     app_faultManager_setFaultState(FM_FAULT_VCREAR_MIAMC, !speed_valid);
 
-    bool       mcFaulted = app_faultManager_getNetworkedFault_anySet(VEH, PM100DX_faults);
+    bool                              mcFaulted   = app_faultManager_getNetworkedFault_anySet(VEH, PM100DX_faults);
     app_faultManager_setFaultState(FM_FAULT_VCREAR_MCFAULTED, mcFaulted);
-    const bool miaFront  = CANRX_validate(VEH, VCFRONT_torqueManager) != CANRX_MESSAGE_VALID;
-    const bool miaPdu    = CANRX_validate(VEH, VCPDU_vehicleState) != CANRX_MESSAGE_VALID;
-    app_faultManager_setFaultState(FM_FAULT_VCREAR_MIAVCFRONT,            miaFront);
+    CANRX_VEH_VCFRONT_torqueManager_S torqueManager;
+    const bool                        torqueValid = CANRX_get_message(VEH, VCFRONT_torqueManager, &torqueManager) == CANRX_MESSAGE_VALID;
+    const bool                        miaPdu      = CANRX_getHealth(VEH, VCPDU_vehicleState) != CANRX_MESSAGE_VALID;
+    app_faultManager_setFaultState(FM_FAULT_VCREAR_MIAVCFRONT,            !torqueValid);
     app_faultManager_setFaultState(FM_FAULT_VCREAR_MIAVCPDU,              miaPdu);
     app_faultManager_setFaultState(FM_FAULT_VCREAR_MIABMS,                miaBms);
     app_faultManager_setFaultState(FM_FAULT_VCREAR_MCCALIBRATINGRESOLVER, mcManager_data.calibrating);
@@ -673,10 +663,7 @@ static void mcManager_periodic_100Hz(void)
     {
         case VEHICLESTATE_TS_RUN:
         {
-            CAN_torqueManagerState_E manager_state = CAN_TORQUEMANAGERSTATE_SNA;
-
-            const bool               command_valid = CANRX_get_signal(VEH, VCFRONT_torqueRequest, &torque_command) == CANRX_MESSAGE_VALID;
-            (void)CANRX_get_signal(VEH, VCFRONT_torqueManagerState, &manager_state);
+            torque_command = torqueManager.VCFRONT_torqueRequest;
 
             if (!mcManager_data.lash_enabled)
             {
@@ -697,7 +684,7 @@ static void mcManager_periodic_100Hz(void)
                 mcManager_data.lash_enabled = false;
             }
 
-            if (command_valid && (manager_state == CAN_TORQUEMANAGERSTATE_ACTIVE))
+            if (torqueValid && (torqueManager.VCFRONT_torqueManagerState == CAN_TORQUEMANAGERSTATE_ACTIVE))
             {
                 enable = MCMANAGER_ENABLE;
                 break;
@@ -881,9 +868,7 @@ static void mcManager_periodic_100Hz(void)
     }
 
 #if FEATURE_IS_ENABLED(FEATURE_REVERSE)
-    CAN_gear_E direction       = CAN_GEAR_FORWARD;
-    const bool direction_valid = CANRX_get_signal(VEH, VCFRONT_gear, &direction) == CANRX_MESSAGE_VALID;
-    if (direction_valid && (direction == CAN_GEAR_REVERSE) && !mcManager_data.calibrating)
+    if (torqueValid && (torqueManager.VCFRONT_gear == CAN_GEAR_REVERSE) && !mcManager_data.calibrating)
     {
         mcManager_data.torque_limit = (enable == MCMANAGER_ENABLE) ? MCMANAGER_TORQUE_LIMIT_REVERSE : 0.0f;
         mcManager_data.direction    = MCMANAGER_REVERSE;

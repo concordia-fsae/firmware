@@ -24,6 +24,12 @@ export_file(
     visibility = ["PUBLIC"],
 )
 
+export_file(
+    name = "YamcanRx.h",
+    src = "srcs/c/YamcanRx.h",
+    visibility = ["PUBLIC"],
+)
+
 filegroup(
     name = "rust-runtime-srcs",
     srcs = [

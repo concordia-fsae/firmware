@@ -12,8 +12,9 @@
 #include "MessagePack_generated.h"
 #include "NetworkDefines_generated.h"
 #include "SigTx.h"
-#include "MessageUnpack_generated.h"
+#include "YamcanRx.h"
 #include "YamcanConfig.h"
+#include "CANIO_componentSpecific.h"
 #include "TemporaryStubbing.h"
 
 /******************************************************************************

@@ -25,7 +25,6 @@ typedef struct {
     uint32_t seq;
 %for node in nodes:
   %for bus in node.on_buses:
-    CANRX_${bus.upper()}_signals_S ${bus}_signals;
     CANRX_${bus.upper()}_messages_S ${bus}_messages;
   %endfor
 %endfor

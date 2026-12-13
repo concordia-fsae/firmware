@@ -19,8 +19,7 @@ static bool pack_${bus.upper()}_${msg.name}(CAN_data_T *message, const uint8_t c
   %elif msg.fault_message:
   (void)counter;
   *message = set_fault_message;
-  %else:
-    %if msg.injected_tx:
+  %elif msg.injected_tx:
     (void)counter;
     if (!CANTX_inject_${bus.upper()}_${msg.name}_state.pending)
     {
@@ -28,8 +27,7 @@ static bool pack_${bus.upper()}_${msg.name}(CAN_data_T *message, const uint8_t c
     }
     *message = CANTX_inject_${bus.upper()}_${msg.name}_state.raw;
     CANTX_inject_${bus.upper()}_${msg.name}_state.pending = false;
-    return true;
-    %endif
+  %else:
     if (transmit_${msg.name} == false)
     {
         return false;
@@ -70,10 +68,9 @@ const packTable_S ${bus.upper()}_packTable_${cycle_time}ms[] = {
 };
 </%def>
 
-<%def name="make_sigpack(bus, node, signal)">
+<%def name="make_sigpack(bus, signal)">
 <%
   bit_width = math.ceil(signal.native_representation.bit_width / 32) * 32
-  native_type = ""
 
   if signal.is_boolean():
     native_type = "bool"
@@ -101,7 +98,6 @@ __attribute__((always_inline)) static inline void set_${bus.upper()}_${signal.me
       span = idx_e - idx_s
       dtype = 8 + (8 * span)
       dtype = 32 if dtype == 24 else 64 if dtype > 32 else dtype
-      float_type = 32 if dtype <= 32 else 64
 
       # handle critical boundaries, overriding the above
       if sb < 32 and eb >= 32:
@@ -115,9 +111,6 @@ __attribute__((always_inline)) static inline void set_${bus.upper()}_${signal.me
       elif sb < 8 and eb >= 8:
         dtype = 16
         idx_s = 0
-      elif sb < 16 and eb >= 16:
-        dtype = 16
-        idx_s = 1
       elif sb < 40 and eb >= 40:
         dtype = 16
         idx_s = 2

@@ -40,7 +40,7 @@ sigpack_name = f"set_{bus.upper()}_{signal.message_ref.node_name}_{signal.get_na
 <%
 seen_sigpacks.add(sigpack_name)
 %>\
-<%make_sigpack(bus, node.alias, signal)%>\
+<%make_sigpack(bus, signal)%>\
           %endif
         %endfor
       %endif

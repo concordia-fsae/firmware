@@ -161,7 +161,7 @@ for node in nodes:
         seen_tx_message_idents = {message["ident"] for message in tx_bus_messages.get(bus, [])}
         seen_codec_message_idents = {message["ident"] for message in codec_bus_messages[bus]}
         for message_name, message in node.received_msgs.items():
-            if bus not in message.source_buses:
+            if (bus, message_name) not in node.rx_fields_by_source:
                 continue
 
             duplicate_msg = message.node_ref.duplicateNode
@@ -174,7 +174,7 @@ for node in nodes:
 
             signal_entries = []
             for signal_name in message.signals:
-                if signal_name not in node.received_sigs:
+                if signal_name not in node.rx_fields_by_source[bus, message_name]:
                     continue
 
                 signal = node.received_sigs[signal_name]

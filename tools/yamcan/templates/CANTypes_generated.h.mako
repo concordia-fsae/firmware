@@ -1,4 +1,3 @@
-<%! from classes.Types import DiscreteValue, CType %>
 <%! from classes.Can import DiscreteValues %>
 /*
  * CANTypes_generated.h
@@ -6,6 +5,7 @@
  */
 
 #pragma once
+
 <%
   faults_sent = []
   faults_received = {}
@@ -48,6 +48,7 @@ typedef enum
     CANRX_MESSAGE_VALID,
     CANRX_MESSAGE_MIA,
 } CANRX_MESSAGE_health_E;
+
 %if has_faults:
 
 typedef enum
