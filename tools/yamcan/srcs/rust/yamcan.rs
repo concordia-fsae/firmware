@@ -21,6 +21,20 @@ pub struct ReceivedCanMessage<B: NetworkBus> {
     pub data: [u8; 8],
 }
 
+impl<B: NetworkBus> ReceivedCanMessage<B> {
+    pub fn from_frame(bus: B, frame: &CanFrame) -> Option<Self> {
+        if frame.rtr {
+            return None;
+        }
+        Some(Self {
+            bus,
+            id: frame.id,
+            len: frame.len,
+            data: frame.data,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct MessageMetadata<B: NetworkBus> {
     pub bus: B,
@@ -344,16 +358,8 @@ pub fn maybe_decode<N: NetworkDecoder>(
     msg_filters: &[String],
     sig_filters: &[String],
 ) -> Option<DecodedMessage> {
-    if frame.rtr {
-        return None;
-    }
     let binding = binding_opt?;
-    let message = ReceivedCanMessage {
-        bus: binding.bus,
-        id: frame.id,
-        len: frame.len,
-        data: frame.data,
-    };
+    let message = ReceivedCanMessage::from_frame(binding.bus, frame)?;
 
     match N::decode_received_message(message) {
         MessageDecodeResult::Decoded(message) => {

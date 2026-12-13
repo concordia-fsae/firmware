@@ -45,6 +45,7 @@ rust_binary(
     edition = "2024",
     deps = [
         ":yamcan-rust",
+        "//tools/yamcan:socketcan",
         "//third_party:anyhow",
         "//third_party:chrono",
         "//third_party:clap",

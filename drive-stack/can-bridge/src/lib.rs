@@ -7,7 +7,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::ptr;
 
 use libc::{
-    AF_CAN, CAN_EFF_FLAG, CAN_EFF_MASK, CAN_ERR_FLAG, CAN_RAW, CAN_RTR_FLAG, CAN_SFF_MASK, EINTR,
+    AF_CAN, CAN_EFF_FLAG, CAN_ERR_FLAG, CAN_RAW, CAN_RTR_FLAG, EINTR,
     SCM_TIMESTAMPING, SO_TIMESTAMPING, SOCK_RAW, SOF_TIMESTAMPING_RAW_HARDWARE,
     SOF_TIMESTAMPING_RX_HARDWARE, SOF_TIMESTAMPING_RX_SOFTWARE, SOF_TIMESTAMPING_SOFTWARE,
     SOL_SOCKET, bind, c_long, c_void, can_frame, cmsghdr, if_nametoindex, iovec, msghdr, recvmsg,
@@ -39,7 +39,6 @@ pub struct ProcessedEvent {
     pub frame: can_frame,
     pub ts_opt: Option<(u64, u32)>,
     pub id_masked: u32,
-    pub bit_length: u32,
     pub decoded: Option<DecodedMessage>,
 }
 
@@ -135,42 +134,30 @@ pub fn process_event(
     filters: &Filters,
     event: Event,
 ) -> Option<ProcessedEvent> {
-    let (id_masked, bit_length) = frame_id_and_bit_length(&event.frame);
+    let id_masked = yamcan_socketcan::arbitration_id(&event.frame);
     if !filters.match_id(id_masked) {
         return None;
     }
 
-    let message = CanFrame {
-        bus: binding.bus as u8,
-        id: id_masked,
-        len: event.frame.can_dlc,
-        rtr: (event.frame.can_id & CAN_RTR_FLAG) != 0,
-        data: event.frame.data,
-    };
-    let decoded = if (event.frame.can_id & CAN_ERR_FLAG) != 0 {
-        if filters.has_decode_filters() {
-            return None;
-        }
-        None
-    } else if filters.has_decode_filters() {
-        Some(yamcan_generated::maybe_decode(
+    let filtered = filters.has_decode_filters();
+    let decoded = yamcan_socketcan::parse_can_frame(binding.bus as u8, &event.frame)
+        .and_then(|message| yamcan_generated::maybe_decode(
             Some(binding),
             &message,
-            false,
-            false,
+            !filtered,
+            !filtered,
             &filters.msg_filters,
             &filters.sig_filters,
-        )?)
-    } else {
-        yamcan_generated::maybe_decode(Some(binding), &message, true, true, &[], &[])
-    };
+        ));
+    if filtered && decoded.is_none() {
+        return None;
+    }
 
     Some(ProcessedEvent {
         binding: binding.clone(),
         frame: event.frame,
         ts_opt: event.ts_opt,
         id_masked,
-        bit_length,
         decoded,
     })
 }
@@ -401,19 +388,6 @@ fn decoded_to_measurements_map(decoded: &DecodedMessage) -> Map<String, Value> {
         map.insert(measurement.name.clone(), Value::from(measurement.value));
     }
     map
-}
-
-pub fn frame_id_and_bit_length(frame: &can_frame) -> (u32, u32) {
-    let mut bit_length = 43 + frame.can_dlc as u32 * 8;
-    let id_masked = if (frame.can_id & CAN_EFF_FLAG) != 0 {
-        bit_length += 29;
-        frame.can_id & CAN_EFF_MASK
-    } else {
-        bit_length += 11;
-        frame.can_id & CAN_SFF_MASK
-    };
-
-    (id_masked, bit_length)
 }
 
 pub fn recv_event(fd: &OwnedFd, iface: &str) -> io::Result<Event> {
