@@ -6,7 +6,7 @@ use std::process::Command;
 use yamcan_clock::rust_model_generated::{
     FaultStatus, GpsFixDimension, GpsQualityIndicator, VehVCFRONTGpsDate, VehVCFRONTGpsDiagnostics,
 };
-use yamcan_clock::{Bus, Network, RxMessage, SocketBinding, SocketBindings, Yamcan};
+use yamcan_clock::{Bus, NetworkBus, RxMessage, SocketBinding, SocketBindings, Yamcan};
 
 const CLOCK_SET_UTC_OFFSET_HOURS: i64 = -4;
 
@@ -121,24 +121,18 @@ fn main() -> Result<()> {
     let bindings = SocketBindings::from([(Bus::Veh, SocketBinding::new(opts.iface.as_str()))]);
     let yamcan =
         Yamcan::socketcan(&bindings).with_context(|| format!("failed to open {}", opts.iface))?;
-    let ids = Network::message_descriptors()
-        .iter()
-        .filter(|descriptor| descriptor.bus == Bus::Veh)
-        .map(|descriptor| descriptor.id)
-        .collect::<Vec<_>>();
-    if ids.len() != 2 {
-        bail!("expected exactly two generated GPS message descriptors, found {ids:?}");
-    }
-    info!("listening on {} for GPS messages: {ids:?}", opts.iface);
+    info!("listening on {} for GPS messages", Bus::Veh.as_str());
 
     set_ntp(&opts, true).context("failed to enable NTP while waiting for GPS lock")?;
 
     let mut gate = ClockGate::default();
     loop {
-        match yamcan
-            .recv()
-            .with_context(|| format!("failed reading filtered GPS CAN frame on {}", opts.iface))?
-        {
+        match yamcan.recv().with_context(|| {
+            format!(
+                "failed reading filtered GPS CAN frame on {}",
+                Bus::Veh.as_str()
+            )
+        })? {
             RxMessage::VehVCFRONTGpsDiagnostics(message, _) => gate.update_diagnostics(&message),
             RxMessage::VehVCFRONTGpsDate(message, _) => {
                 let Some(datetime) = gps_datetime(&message) else {
