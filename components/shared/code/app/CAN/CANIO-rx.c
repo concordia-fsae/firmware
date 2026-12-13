@@ -36,9 +36,9 @@ typedef struct
 #if FEATURE_IS_ENABLED(FEATURE_CANRX_SWI)
     FLAG_create(fifoNotify[CAN_BUS_COUNT], CAN_RX_FIFO_COUNT);
 # if APP_UDS
-    CAN_RxMessage_T udsBuffer[CANIO_UDS_BUFFER_LENGTH];
-    uint8_t         bufferStartIndex;
-    uint8_t         bufferEndIndex;
+    CAN_frame_S udsBuffer[CANIO_UDS_BUFFER_LENGTH];
+    uint8_t     bufferStartIndex;
+    uint8_t     bufferEndIndex;
 # endif
 #endif // FEATURE_CANRX_SWI
 } canrx_S;
@@ -54,7 +54,7 @@ static canrx_S canrx;
  ******************************************************************************/
 
 #if FEATURE_IS_ENABLED(FEATURE_CANRX_SWI) && APP_UDS
-static void CANIO_rx_addMsgToBuffer(CAN_RxMessage_T* const msg)
+static void CANIO_rx_addMsgToBuffer(const CAN_frame_S* msg)
 {
     canrx.udsBuffer[canrx.bufferEndIndex++] = *msg;
 
@@ -96,7 +96,8 @@ static void CANIO_rx_1kHz_PRD(void)
 #if FEATURE_IS_ENABLED(FEATURE_CANRX_SWI) && APP_UDS
     if (CANIO_rx_isBufferEmpty() == false)
     {
-        const udsResult_E result = udsSrv_processMessage((uint8_t*)&canrx.udsBuffer[canrx.bufferStartIndex].data, (uint8_t)canrx.udsBuffer[canrx.bufferStartIndex].lengthBytes);
+        CAN_frame_S       *message = &canrx.udsBuffer[canrx.bufferStartIndex];
+        const udsResult_E result   = udsSrv_processMessage(message->data.u8, message->len);
 
         if (result == UDS_RESULT_SUCCESS)
         {
@@ -162,16 +163,16 @@ void CANRX_SWI(void)
                 CAN_RxMessage_T msg = { 0U };
                 rxSuccess = HW_CAN_getRxMessage(bus, rxFifo, &msg);
 
-                if (rxSuccess)
+                if (rxSuccess && !msg.message.rtr)
                 {
 # if APP_UDS
-                    if (msg.id == UDS_REQUEST_ID)
+                    if (msg.message.id == UDS_REQUEST_ID)
                     {
-                        udsResult_E result = udsSrv_processMessage((uint8_t*)&msg.data, (uint8_t)msg.lengthBytes);
+                        udsResult_E result = udsSrv_processMessage(msg.message.data.u8, msg.message.len);
                         switch (result)
                         {
                             case UDS_RESULT_NOT_READY:
-                                CANIO_rx_addMsgToBuffer(&msg);
+                                CANIO_rx_addMsgToBuffer(&msg.message);
                                 break;
 
                             default:
@@ -181,12 +182,8 @@ void CANRX_SWI(void)
                     else
 # endif // APP_UDS
                     {
-                        CANRX_storeFrame(bus, msg.id, msg.lengthBytes, &msg.data);
+                        CANRX_storeFrame(bus, msg.message.id, msg.message.len, &msg.message.data);
                     }
-                }
-                else
-                {
-                    // TODO: handle errors
                 }
             } while (rxSuccess);
 

@@ -8,6 +8,7 @@ typedef struct
     uint32_t id;
     uint8_t  len;
     uint8_t  data[8];
+    bool     rtr;
 } rig_can_packet_S;
 
 uint8_t  rig_runtime_can_bus_count(void);
