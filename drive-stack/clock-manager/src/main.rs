@@ -1,29 +1,13 @@
 use anyhow::{Context, Result, bail};
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use clap::Parser;
-use libc::{
-    AF_CAN, CAN_EFF_FLAG, CAN_RAW, CAN_RTR_FLAG, CAN_SFF_MASK, SOCK_RAW, bind,
-    c_void, if_nametoindex, sa_family_t, sockaddr, sockaddr_can, socket,
-    socklen_t,
-};
 use log::{debug, info, warn};
-use std::ffi::CString;
-use std::io;
-use std::mem::{size_of, zeroed};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::process::Command;
 use yamcan_clock::rust_model_generated::{
-    FaultStatus, GpsFixDimension, GpsQualityIndicator,
-    VEH_VCFRONT_GPSDATE_MESSAGE as GpsDateMessage,
-    VEH_VCFRONT_GPSDIAGNOSTICS_MESSAGE as GpsDiagnosticsMessage,
+    FaultStatus, GpsFixDimension, GpsQualityIndicator, VehVCFRONTGpsDate, VehVCFRONTGpsDiagnostics,
 };
-use yamcan_clock::yamcan::NetworkDecoder;
+use yamcan_clock::{Bus, Network, RxMessage, SocketBinding, SocketBindings, Yamcan};
 
-const CAN_RAW_FILTER: libc::c_int = 1;
-const SOL_CAN_RAW: libc::c_int = 101;
-
-const GPS_DATE_MESSAGE: &str = "VCFRONT_gpsDate";
-const GPS_DIAGNOSTICS_MESSAGE: &str = "VCFRONT_gpsDiagnostics";
 const CLOCK_SET_UTC_OFFSET_HOURS: i64 = -4;
 
 #[derive(Parser, Debug)]
@@ -45,13 +29,6 @@ struct Opts {
     dry_run: bool,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct CanFilter {
-    can_id: u32,
-    can_mask: u32,
-}
-
 #[derive(Default)]
 struct ClockGate {
     fix_ok: bool,
@@ -62,7 +39,7 @@ struct ClockGate {
 }
 
 impl ClockGate {
-    fn update_diagnostics(&mut self, message: &GpsDiagnosticsMessage) {
+    fn update_diagnostics(&mut self, message: &VehVCFRONTGpsDiagnostics) {
         let fix_ok = matches!(
             message.VCFRONT_gpsQualityIndicator,
             Some(
@@ -141,34 +118,29 @@ fn main() -> Result<()> {
         bail!("--required-seconds must be at least 1");
     }
 
-    let iface_map = [(opts.iface.as_str(), yamcan_clock::Bus::Veh)];
-    let binding = yamcan_clock::configure_iface(&opts.iface, &iface_map).map_err(|error| {
-        anyhow::anyhow!("failed to configure yamcan for {}: {error}", opts.iface)
-    })?;
-    let gps_ids = gps_message_ids()?;
-    let socket = open_can_socket(&opts.iface, &gps_ids)
-        .with_context(|| format!("failed to open filtered CAN socket on {}", opts.iface))?;
-
-    info!(
-        "listening on {} for YamCAN GPS messages: {:?}",
-        opts.iface, gps_ids
-    );
+    let bindings = SocketBindings::from([(Bus::Veh, SocketBinding::new(opts.iface.as_str()))]);
+    let yamcan =
+        Yamcan::socketcan(&bindings).with_context(|| format!("failed to open {}", opts.iface))?;
+    let ids = Network::message_descriptors()
+        .iter()
+        .filter(|descriptor| descriptor.bus == Bus::Veh)
+        .map(|descriptor| descriptor.id)
+        .collect::<Vec<_>>();
+    if ids.len() != 2 {
+        bail!("expected exactly two generated GPS message descriptors, found {ids:?}");
+    }
+    info!("listening on {} for GPS messages: {ids:?}", opts.iface);
 
     set_ntp(&opts, true).context("failed to enable NTP while waiting for GPS lock")?;
 
     let mut gate = ClockGate::default();
     loop {
-        let frame = yamcan_socketcan::recv_data_frame(&socket, binding.bus as u8)
-            .with_context(|| format!("failed reading filtered GPS CAN frame on {}", opts.iface))?;
-        let Some(decoded) = decode_message(&binding, &frame) else {
-            continue;
-        };
-
-        match decoded {
-            yamcan_clock::AnyMessage::VehVCFRONTGpsDiagnostics(message) => {
-                gate.update_diagnostics(&message);
-            }
-            yamcan_clock::AnyMessage::VehVCFRONTGpsDate(message) => {
+        match yamcan
+            .recv()
+            .with_context(|| format!("failed reading filtered GPS CAN frame on {}", opts.iface))?
+        {
+            RxMessage::VehVCFRONTGpsDiagnostics(message, _) => gate.update_diagnostics(&message),
+            RxMessage::VehVCFRONTGpsDate(message, _) => {
                 let Some(datetime) = gps_datetime(&message) else {
                     warn!("discarding malformed GPS date message");
                     gate.reset_stability();
@@ -183,48 +155,12 @@ fn main() -> Result<()> {
                     return Ok(());
                 }
             }
+            RxMessage::Unhandled(_) => continue,
         }
     }
 }
 
-fn gps_message_ids() -> Result<Vec<u32>> {
-    let mut ids = Vec::new();
-    for descriptor in yamcan_clock::message_descriptors() {
-        if descriptor.bus != yamcan_clock::Bus::Veh {
-            continue;
-        }
-        if descriptor.name == GPS_DATE_MESSAGE || descriptor.name == GPS_DIAGNOSTICS_MESSAGE {
-            ids.push(descriptor.id);
-        }
-    }
-
-    ids.sort_unstable();
-    ids.dedup();
-
-    if ids.len() != 2 {
-        bail!(
-            "expected exactly two generated GPS message descriptors on veh, found {:?}",
-            ids
-        );
-    }
-
-    Ok(ids)
-}
-
-fn decode_message(
-    binding: &yamcan_clock::BusBinding<yamcan_clock::Bus>,
-    frame: &yamcan_clock::CanFrame,
-) -> Option<yamcan_clock::AnyMessage> {
-    let message = yamcan_clock::ReceivedCanMessage::from_frame(binding.bus, frame)?;
-
-    match <yamcan_clock::GeneratedNetwork as NetworkDecoder>::decode_received_message(message) {
-        yamcan_clock::MessageDecodeResult::Decoded(message) => Some(message),
-        yamcan_clock::MessageDecodeResult::Unhandled(_)
-        | yamcan_clock::MessageDecodeResult::Invalid(_, _) => None,
-    }
-}
-
-fn gps_datetime(message: &GpsDateMessage) -> Option<NaiveDateTime> {
+fn gps_datetime(message: &VehVCFRONTGpsDate) -> Option<NaiveDateTime> {
     let date = NaiveDate::from_ymd_opt(
         message.VCFRONT_year as i32,
         message.VCFRONT_month as u32,
@@ -293,65 +229,6 @@ fn run_privileged(program: &str, args: &[&str], dry_run: bool) -> Result<()> {
 
     if !status.success() {
         bail!("`{display}` exited with {status}");
-    }
-
-    Ok(())
-}
-
-fn open_can_socket(iface: &str, filter_ids: &[u32]) -> io::Result<OwnedFd> {
-    let fd = unsafe { socket(AF_CAN, SOCK_RAW, CAN_RAW) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-
-    install_can_filters(&fd, filter_ids)?;
-
-    let ifname = CString::new(iface)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid iface"))?;
-    let ifindex = unsafe { if_nametoindex(ifname.as_ptr()) };
-    if ifindex == 0 {
-        return Err(io::Error::last_os_error());
-    }
-
-    let mut addr: sockaddr_can = unsafe { zeroed() };
-    addr.can_family = AF_CAN as sa_family_t;
-    addr.can_ifindex = ifindex as i32;
-
-    let rc = unsafe {
-        bind(
-            fd.as_raw_fd(),
-            &addr as *const _ as *const sockaddr,
-            size_of::<sockaddr_can>() as socklen_t,
-        )
-    };
-    if rc != 0 {
-        return Err(io::Error::last_os_error());
-    }
-
-    Ok(fd)
-}
-
-fn install_can_filters(fd: &OwnedFd, filter_ids: &[u32]) -> io::Result<()> {
-    let filters = filter_ids
-        .iter()
-        .map(|id| CanFilter {
-            can_id: *id,
-            can_mask: CAN_EFF_FLAG | CAN_RTR_FLAG | CAN_SFF_MASK,
-        })
-        .collect::<Vec<_>>();
-
-    let rc = unsafe {
-        libc::setsockopt(
-            fd.as_raw_fd(),
-            SOL_CAN_RAW,
-            CAN_RAW_FILTER,
-            filters.as_ptr() as *const c_void,
-            (filters.len() * size_of::<CanFilter>()) as socklen_t,
-        )
-    };
-    if rc != 0 {
-        return Err(io::Error::last_os_error());
     }
 
     Ok(())

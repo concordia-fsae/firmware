@@ -7,11 +7,11 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::ptr;
 
 use libc::{
-    AF_CAN, CAN_EFF_FLAG, CAN_ERR_FLAG, CAN_RAW, CAN_RTR_FLAG, EINTR,
-    SCM_TIMESTAMPING, SO_TIMESTAMPING, SOCK_RAW, SOF_TIMESTAMPING_RAW_HARDWARE,
-    SOF_TIMESTAMPING_RX_HARDWARE, SOF_TIMESTAMPING_RX_SOFTWARE, SOF_TIMESTAMPING_SOFTWARE,
-    SOL_SOCKET, bind, c_long, c_void, can_frame, cmsghdr, if_nametoindex, iovec, msghdr, recvmsg,
-    sa_family_t, sockaddr, sockaddr_can, socket, socklen_t, timespec,
+    AF_CAN, CAN_EFF_FLAG, CAN_ERR_FLAG, CAN_RAW, CAN_RTR_FLAG, EINTR, SCM_TIMESTAMPING,
+    SO_TIMESTAMPING, SOCK_RAW, SOF_TIMESTAMPING_RAW_HARDWARE, SOF_TIMESTAMPING_RX_HARDWARE,
+    SOF_TIMESTAMPING_RX_SOFTWARE, SOF_TIMESTAMPING_SOFTWARE, SOL_SOCKET, bind, c_long, c_void,
+    can_frame, cmsghdr, if_nametoindex, iovec, msghdr, recvmsg, sa_family_t, sockaddr,
+    sockaddr_can, socket, socklen_t, timespec,
 };
 use serde_json::{Map, Value, json};
 
@@ -19,18 +19,63 @@ pub mod app;
 
 pub use yamcan_socketcan::send_can_frame;
 
+pub use yamcan_generated::init_static as yamcan_init;
 pub use yamcan_generated::{
-    Bus, BusBinding, BusDescriptor, BusInterfaceType, CanFrame, DecodedMessage, ForwardRoute,
-    NetworkBus, SignalMeasurement, bus_descriptor, forward_route_for_bus, forward_route_for_pair,
+    Bus, BusDescriptor, BusInterfaceType, CanFrame, ForwardRoute, Network, NetworkBus, RxFrame,
+    RxMessage, SignalMeasurement, forward_route_for_bus, forward_route_for_pair,
     forward_routes_from_bus,
 };
-pub use yamcan_generated::{configure_iface as configure_yamcan_iface, init_static as yamcan_init};
+
+#[derive(Clone, Debug)]
+pub struct BusBinding<B> {
+    pub iface: String,
+    pub bus: B,
+}
+
+#[derive(Clone, Debug)]
+pub struct DecodedMessage {
+    message_name: String,
+    members: Vec<DecodedMeasurement>,
+}
+
+#[derive(Clone, Debug)]
+struct DecodedMeasurement {
+    name: String,
+    value: f64,
+    unit: Option<String>,
+    label: Option<String>,
+}
 
 #[derive(Clone, Debug)]
 pub struct Event {
     pub iface: String,
     pub frame: can_frame,
     pub ts_opt: Option<(u64, u32)>,
+}
+
+impl Event {
+    fn arbitration_id(&self) -> u32 {
+        let mask = if self.frame.can_id & CAN_EFF_FLAG != 0 {
+            libc::CAN_EFF_MASK
+        } else {
+            libc::CAN_SFF_MASK
+        };
+        self.frame.can_id & mask
+    }
+
+    fn decode(&self, bus: Bus) -> RxMessage {
+        RxMessage::from(RxFrame {
+            bus,
+            raw_id: self.frame.can_id,
+            arbitration_id: self.arbitration_id(),
+            extended: self.frame.can_id & CAN_EFF_FLAG != 0,
+            remote: self.frame.can_id & CAN_RTR_FLAG != 0,
+            error: self.frame.can_id & CAN_ERR_FLAG != 0,
+            dlc: self.frame.can_dlc,
+            data: self.frame.data,
+            timestamp: self.ts_opt,
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -134,21 +179,52 @@ pub fn process_event(
     filters: &Filters,
     event: Event,
 ) -> Option<ProcessedEvent> {
-    let id_masked = yamcan_socketcan::arbitration_id(&event.frame);
+    let id_masked = event.arbitration_id();
     if !filters.match_id(id_masked) {
         return None;
     }
 
     let filtered = filters.has_decode_filters();
-    let decoded = yamcan_socketcan::parse_can_frame(binding.bus as u8, &event.frame)
-        .and_then(|message| yamcan_generated::maybe_decode(
-            Some(binding),
-            &message,
-            !filtered,
-            !filtered,
-            &filters.msg_filters,
-            &filters.sig_filters,
-        ));
+    let message = event.decode(binding.bus);
+    let decoded = message.name().and_then(|name| {
+        if !filters.msg_filters.is_empty()
+            && !filters
+                .msg_filters
+                .iter()
+                .any(|filter| name.to_lowercase().contains(filter))
+        {
+            return None;
+        }
+
+        let members: Vec<_> = message
+            .measurements()
+            .into_iter()
+            .filter_map(|sample| {
+                let signal = sample.signal().descriptor();
+                if !filters.sig_filters.is_empty()
+                    && !filters
+                        .sig_filters
+                        .iter()
+                        .any(|filter| signal.signal_name.to_lowercase().contains(filter))
+                {
+                    return None;
+                }
+                Some(DecodedMeasurement {
+                    name: signal.signal_name.to_owned(),
+                    value: sample.as_f64(),
+                    unit: signal.unit.map(str::to_owned),
+                    label: sample.label().map(str::to_owned),
+                })
+            })
+            .collect();
+        if filtered && members.is_empty() {
+            return None;
+        }
+        Some(DecodedMessage {
+            message_name: name.to_owned(),
+            members,
+        })
+    });
     if filtered && decoded.is_none() {
         return None;
     }

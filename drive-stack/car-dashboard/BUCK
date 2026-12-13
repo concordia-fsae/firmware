@@ -51,7 +51,6 @@ rust_library(
         "//drive-stack/conUDS:lib",
         "//drive-stack/net-detec:lib",
         ":yamcan-rust",
-        "//tools/yamcan:socketcan",
         "//third_party:anyhow",
         "//third_party:chrono",
         "//third_party:clap",

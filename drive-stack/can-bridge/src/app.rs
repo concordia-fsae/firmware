@@ -21,9 +21,9 @@ use tar::Builder;
 use tokio::runtime::{Builder as TokioRuntimeBuilder, Runtime};
 
 use crate::{
-    Bus, BusBinding, Event, Filters, ForwardRoute, NetworkBus, ProcessedEvent, bus_descriptor,
-    configure_yamcan_iface, format_processed_event, format_processed_event_line_protocol,
-    forward_route_for_pair, forward_routes_from_bus, open_can_socket, process_event, recv_event,
+    Bus, BusBinding, Event, Filters, ForwardRoute, Network, NetworkBus, ProcessedEvent,
+    format_processed_event, format_processed_event_line_protocol, forward_route_for_pair,
+    forward_routes_from_bus, open_can_socket, process_event, recv_event,
 };
 
 #[derive(Parser, Debug)]
@@ -863,8 +863,7 @@ fn open_failed_influx_spool_log(cfg: &LogConfig) -> std::io::Result<BusLog> {
 pub fn run(bus: Bus) -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
     let iface = args.input.clone();
-    let iface_bus_map = [(iface.as_str(), bus)];
-    let binding = configure_yamcan_iface(&iface, &iface_bus_map)?;
+    let binding = BusBinding { iface, bus };
     let routes = forward_routes_from_bus(binding.bus);
 
     let filters = Filters::from_parts(&args.ids, &args.msgs, &args.sigs)?;
@@ -1043,7 +1042,7 @@ fn open_forwarding_context(
 ) -> Result<Option<ForwardingContext>, Box<dyn std::error::Error>> {
     match (route, forward_iface.as_deref()) {
         (Some(route), Some(forward_iface)) => {
-            let Some(dest_desc) = bus_descriptor(route.dest_bus) else {
+            let Some(dest_desc) = Network::bus_descriptor_for(route.dest_bus) else {
                 return Err(format!(
                     "Missing yamcan bus descriptor for forward destination '{}'",
                     route.dest_bus.as_str()
@@ -1136,7 +1135,7 @@ fn forward_frame_on_route(
     dest_fd: &OwnedFd,
     event: &Event,
 ) {
-    let id_masked = yamcan_socketcan::arbitration_id(&event.frame);
+    let id_masked = event.arbitration_id();
     if !route.forwards_id(id_masked) {
         return;
     }
