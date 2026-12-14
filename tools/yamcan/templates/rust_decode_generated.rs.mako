@@ -4,8 +4,6 @@
  */
 
 <%!
-from collections import OrderedDict
-
 def sanitize_ident(name):
     chars = []
     for ch in name:
@@ -51,37 +49,12 @@ def rust_pascal(name):
 %>
 <%
 bus_order = []
-bus_messages = OrderedDict()
 forward_routes = []
 
 for node in nodes:
     for bus in node.on_buses:
-        if bus not in bus_messages:
-            bus_messages[bus] = []
+        if bus not in bus_order:
             bus_order.append(bus)
-
-        seen_message_idents = {message["ident"] for message in bus_messages[bus]}
-        for _, message in node.received_msgs.items():
-            if (bus, message.name) not in node.rx_fields_by_source:
-                continue
-
-            duplicate_msg = message.node_ref.duplicateNode
-            msg_alias = message.node_ref.alias if duplicate_msg else None
-            msg_suffix = message.name.split('_', 1)[1] if duplicate_msg else message.name
-            msg_display = f"{msg_alias}_{msg_suffix}" if msg_alias else message.name
-            msg_ident = f"{bus}_{msg_display}".upper()
-            if msg_ident in seen_message_idents:
-                continue
-
-            bus_messages[bus].append(
-                {
-                    "ident": msg_ident,
-                    "id": message.id,
-                    "struct_ident": f"{msg_ident}_MESSAGE",
-                    "any_variant": rust_pascal(f"{bus}_{msg_display}"),
-                }
-            )
-            seen_message_idents.add(msg_ident)
 
     for route in getattr(node, "forwarding_routes", []):
         forwarded_messages = []
@@ -110,19 +83,11 @@ for node in nodes:
             }
         )
 %>\
-use crate::rust_model_generated::{AnyMessage, Bus};
+use crate::rust_model_generated::Bus;
 use crate::yamcan::{
-    BusDescriptor,
-    BusInterfaceType,
-    FrameDecodeError,
     ForwardMessage,
     ForwardPolicy,
     ForwardRoute,
-    MessageDecodeResult,
-    MessageMetadata,
-    NetworkDecoder,
-    ReceivedCanMessage,
-    UnhandledMessage,
 };
 
 %for route in forward_routes:
@@ -144,53 +109,7 @@ static YAMCAN_FORWARD_ROUTES: &[ForwardRoute<Bus>] = &[
 %endfor
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MessageKind {
-%for bus in bus_order:
-  %for msg in bus_messages[bus]:
-    ${msg["any_variant"]},
-  %endfor
-%endfor
-}
-
-pub struct IdentifiedMessage {
-    kind: MessageKind,
-    frame: ReceivedCanMessage<Bus>,
-}
-
-pub fn identify(frame: ReceivedCanMessage<Bus>) -> Result<IdentifiedMessage, UnhandledMessage<Bus>> {
-    let kind = match (frame.bus, frame.id) {
-%for bus in bus_order:
-  %for msg in bus_messages[bus]:
-        (Bus::${rust_pascal(bus)}, ${msg["id"]}) => MessageKind::${msg["any_variant"]},
-  %endfor
-%endfor
-        _ => return Err(UnhandledMessage {
-            metadata: MessageMetadata { bus: frame.bus, name: None, id: frame.id, len: frame.len },
-            data: frame.data,
-        }),
-    };
-    Ok(IdentifiedMessage { kind, frame })
-}
-
-impl IdentifiedMessage {
-    pub fn kind(&self) -> MessageKind {
-        self.kind
-    }
-
-    pub fn decode(self) -> Result<AnyMessage, FrameDecodeError> {
-        match self.kind {
-%for bus in bus_order:
-  %for msg in bus_messages[bus]:
-            MessageKind::${msg["any_variant"]} => crate::rust_model_generated::${msg["struct_ident"]}::decode_payload(self.frame).map(AnyMessage::${msg["any_variant"]}),
-  %endfor
-%endfor
-        }
-    }
-}
-
 pub mod rx_store {
-    use super::IdentifiedMessage;
     use crate::yamcan::CanFrame;
 
     unsafe extern "C" {
@@ -201,46 +120,10 @@ pub mod rx_store {
     ///
     /// # Safety
     /// The caller must serialize access to the selected store as required by YamcanConfig.
-    pub unsafe fn store(message: &IdentifiedMessage) {
-        let frame = &message.frame;
-        let rx = CanFrame::data_frame(frame.bus as u8, frame.id, frame.len, frame.data);
-        unsafe { CANRX_storeFrame(&rx); }
+    pub unsafe fn store(frame: &CanFrame) {
+        unsafe { CANRX_storeFrame(frame); }
     }
 }
-
-pub fn decode_received_message(frame: ReceivedCanMessage<Bus>) -> MessageDecodeResult<AnyMessage> {
-    match identify(frame) {
-        Ok(message) => match message.decode() {
-            Ok(decoded) => MessageDecodeResult::Decoded(decoded),
-            Err(error) => MessageDecodeResult::Invalid(frame, error),
-        },
-        Err(unknown) => MessageDecodeResult::Unhandled(unknown),
-    }
-}
-
-pub struct GeneratedNetwork;
-
-impl NetworkDecoder for GeneratedNetwork {
-    type Bus = Bus;
-    type Message = AnyMessage;
-
-    fn decode_received_message(message: ReceivedCanMessage<Bus>) -> MessageDecodeResult<Self::Message> {
-        decode_received_message(message)
-    }
-
-    fn buses() -> &'static [BusDescriptor<Bus>] {
-        YAMCAN_BUSES
-    }
-}
-
-pub(crate) static YAMCAN_BUSES: &[BusDescriptor<Bus>] = &[
-%for bus in bus_order:
-    BusDescriptor {
-        name: Bus::${rust_pascal(bus)},
-        interface_type: BusInterfaceType::${"Virtual" if can_bus_defs[bus].interface_type == "virtual" else "Physical"},
-    },
-%endfor
-];
 
 %for bus in bus_order:
 const FORWARD_ROUTES_${sanitize_ident(bus).upper()}: &[ForwardRoute<Bus>] = &[

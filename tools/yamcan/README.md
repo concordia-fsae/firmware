@@ -82,6 +82,29 @@ does not match the configured bus, ID, DLC, and data-frame format.
 In Rust, `tx::<Message>::encode` calls the same encoder and returns a
 `CanFrame`. All generated nodes share this type. Link `//tools/yamcan:socketcan` and pass the frame to
 `yamcan_socketcan::send_can_frame(&fd, &frame)` to send on an open CAN socket.
+Configure each logical bus with an interface name and socket mode, then pass the bindings to `Yamcan::socketcan`.
+
+```rust
+use yamcan::{Bus, SocketBinding, SocketBindings, SocketMode, Yamcan};
+
+let bindings = SocketBindings::from([
+    (Bus::Veh, SocketBinding::new("can0")),
+    (Bus::VcanVeh, SocketBinding::new("vcan0").with_mode(SocketMode::TransmitOnly)),
+]);
+let receiver = Yamcan::socketcan(&bindings)?;
+let message: yamcan::RxMessage = receiver.recv()?;
+```
+
+Yamcan polls every receive interface. Match the returned enum to access typed values.
+Each message owns its original wire frame, including the logical bus and receive timestamp.
+Use `bus()`, `arbitration_id()`, `raw_id()`, and `timestamp()` for logging.
+`is_extended()`, `is_remote()`, and `is_error()` expose the frame flags.
+`payload()` returns the data bytes and is empty for remote requests, while `dlc()` retains their requested length.
+Event loops can register the receiver for readability and use the same `recv` method
+with `set_nonblocking(true)`. An empty queue then returns `WouldBlock`. `ReceiveFilter::Configured` uses each bus’s generated receive IDs for kernel filtering.
+The CAN logger uses `SocketMode::Receive(ReceiveFilter::All)` to include unrecognized traffic. A one-way forwarding destination uses `SocketMode::TransmitOnly`.
+Yamcan owns that socket for sends and polls only the receive sockets. Unknown IDs, invalid
+payloads and non-data frames delivered to the socket yield `RxMessage::Unhandled(frame)`.
 STM32 and SocketCAN select extended format for IDs above 0x7ff at submission.
 
 For scheduled firmware sends, define `tx_<signal>()` to supply each value.
@@ -145,11 +168,17 @@ the embedded store, including counter history and freshness. Both paths accept
 classic CAN payloads with at least the defined message length and use the same
 field conversions and checksum calculation.
 
-Rust applications can call `identify(frame)?.decode()` or use the generated
-message type’s `try_from(frame)`. Each returned value belongs to that frame.
-Known frames with invalid length or checksum return a decode error. Counter
+Rust applications decode a fixed message type with `Message::try_from(&frame)`.
+At ingress, `receiver.recv()` calls `RxMessage::from(frame)`, which matches the bus and CAN ID and decodes
+directly into the corresponding variant, such as
+`RxMessage::VehVCFRONTGpsDate(values, frame)`. To inspect the configured
+signals before decoding, call `Network::signals_for(&frame)` on the received data message. A generated signal
+converts to `SignalMeasurement` with `.into()`, retaining its value kind, signal ID
+and unit. Discrete signals also expose their label when recognized. On an unknown
+ID or a decode failure, the application can log the original frame.
+For invalid lengths or checksums, `try_from` returns a decode error and `RxMessage::from` returns `Unhandled(frame)`. Counter
 continuity is a stream property checked by the embedded store. Call
-`rx_store::store(&identified)` under the application's store synchronization
+`rx_store::store(&can_frame)` under the application's store synchronization
 when later reads through embedded signal getters are required.
 
 Private typed decode macros take a byte array and bit position, extract each

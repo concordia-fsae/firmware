@@ -1,8 +1,281 @@
-use libc::{CAN_EFF_FLAG, CAN_EFF_MASK, CAN_RTR_FLAG, CAN_SFF_MASK, c_void, can_frame, write};
+use libc::{
+    CAN_EFF_FLAG, CAN_EFF_MASK, CAN_ERR_FLAG, CAN_RTR_FLAG, CAN_SFF_MASK, c_void, can_frame, write,
+};
 use std::io;
 use std::mem::{size_of, zeroed};
-use std::os::fd::{AsRawFd, OwnedFd};
-use yamcan_frame::CanFrame;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use yamcan_frame::{CanFrame, RxFrame};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReceiveFilter {
+    Configured,
+    All,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SocketMode {
+    Receive(ReceiveFilter),
+    TransmitOnly,
+}
+
+/// Linux SocketCAN sockets and their reusable poll set.
+pub struct SocketCan {
+    sockets: Vec<OwnedFd>,
+    ready: OwnedFd,
+    has_receivers: bool,
+}
+
+impl SocketCan {
+    pub fn new(entries: Vec<(OwnedFd, SocketMode)>) -> io::Result<Self> {
+        if entries.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "at least one CAN socket is required",
+            ));
+        }
+        let mut sockets = Vec::with_capacity(entries.len());
+        let fd = unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let ready = unsafe { OwnedFd::from_raw_fd(fd) };
+        let mut has_receivers = false;
+        for (socket, mode) in entries {
+            if let SocketMode::Receive(_) = mode {
+                let mut event = libc::epoll_event {
+                    events: libc::EPOLLIN as u32,
+                    u64: sockets.len() as u64,
+                };
+                if unsafe {
+                    libc::epoll_ctl(fd, libc::EPOLL_CTL_ADD, socket.as_raw_fd(), &mut event)
+                } < 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                has_receivers = true;
+            }
+            sockets.push(socket);
+        }
+        Ok(Self {
+            sockets,
+            ready,
+            has_receivers,
+        })
+    }
+
+    pub fn socket(&self, index: usize) -> &OwnedFd {
+        &self.sockets[index]
+    }
+
+    pub fn wait_readable(&self, nonblocking: bool) -> io::Result<usize> {
+        if !self.has_receivers {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "no receive sockets configured",
+            ));
+        }
+        loop {
+            let mut event = libc::epoll_event { events: 0, u64: 0 };
+            let timeout = if nonblocking { 0 } else { -1 };
+            let rc = unsafe { libc::epoll_wait(self.ready.as_raw_fd(), &mut event, 1, timeout) };
+            if rc < 0 {
+                let err = io::Error::last_os_error();
+                if err.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(err);
+            }
+            if rc == 0 {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            if event.events & libc::EPOLLIN as u32 != 0 {
+                return Ok(event.u64 as usize);
+            }
+            return Err(io::Error::other(
+                "CAN receive socket reported a hangup or error",
+            ));
+        }
+    }
+}
+
+impl AsRawFd for SocketCan {
+    fn as_raw_fd(&self) -> std::os::fd::RawFd {
+        self.ready.as_raw_fd()
+    }
+}
+
+/// None accepts all data and remote frames. An empty ID list disables reception.
+pub fn open_socket(iface: &str, ids: Option<&[u32]>) -> io::Result<OwnedFd> {
+    let name = std::ffi::CString::new(iface)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid CAN interface name"))?;
+    let index = unsafe { libc::if_nametoindex(name.as_ptr()) };
+    if index == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let fd = unsafe {
+        libc::socket(
+            libc::AF_CAN,
+            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+            libc::CAN_RAW,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let socket = unsafe { OwnedFd::from_raw_fd(fd) };
+    if let Some(ids) = ids {
+        let filters: Vec<libc::can_filter> = ids
+            .iter()
+            .map(|&id| {
+                let (can_id, mask) = if id > CAN_SFF_MASK {
+                    (id | CAN_EFF_FLAG, CAN_EFF_MASK)
+                } else {
+                    (id, CAN_SFF_MASK)
+                };
+                libc::can_filter {
+                    can_id,
+                    can_mask: mask | CAN_EFF_FLAG | CAN_RTR_FLAG,
+                }
+            })
+            .collect();
+        let rc = unsafe {
+            libc::setsockopt(
+                fd,
+                libc::SOL_CAN_RAW,
+                libc::CAN_RAW_FILTER,
+                filters.as_ptr().cast(),
+                size_of_val(filters.as_slice()) as _,
+            )
+        };
+        if rc != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    let flags = libc::SOF_TIMESTAMPING_RX_HARDWARE
+        | libc::SOF_TIMESTAMPING_RAW_HARDWARE
+        | libc::SOF_TIMESTAMPING_RX_SOFTWARE
+        | libc::SOF_TIMESTAMPING_SOFTWARE;
+    let rc = unsafe {
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_TIMESTAMPING,
+            std::ptr::from_ref(&flags).cast(),
+            size_of_val(&flags) as _,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut addr: libc::sockaddr_can = unsafe { zeroed() };
+    addr.can_family = libc::AF_CAN as _;
+    addr.can_ifindex = index as _;
+    let rc = unsafe {
+        libc::bind(
+            fd,
+            (&addr as *const libc::sockaddr_can).cast(),
+            size_of_val(&addr) as _,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(socket)
+}
+
+pub fn raw_can_frame(can_id: u32, can_dlc: u8, data: [u8; 8]) -> can_frame {
+    let mut raw: can_frame = unsafe { zeroed() };
+    raw.can_id = can_id;
+    raw.can_dlc = can_dlc;
+    raw.data = data;
+    raw
+}
+
+fn arbitration_id(raw: &can_frame) -> u32 {
+    let mask = if raw.can_id & CAN_EFF_FLAG != 0 {
+        CAN_EFF_MASK
+    } else {
+        CAN_SFF_MASK
+    };
+    raw.can_id & mask
+}
+
+pub fn try_recv_frame<B>(fd: &OwnedFd, bus: B) -> io::Result<RxFrame<B>> {
+    let mut raw: can_frame = unsafe { zeroed() };
+    let mut iov = libc::iovec {
+        iov_base: (&mut raw as *mut can_frame).cast(),
+        iov_len: size_of::<can_frame>(),
+    };
+    let mut control = [0usize; 32];
+    loop {
+        let mut msg: libc::msghdr = unsafe { zeroed() };
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = control.as_mut_ptr().cast();
+        msg.msg_controllen = size_of_val(&control);
+        let n = unsafe {
+            libc::recvmsg(
+                fd.as_raw_fd(),
+                &mut msg,
+                libc::MSG_TRUNC | libc::MSG_DONTWAIT,
+            )
+        };
+        if n < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(err);
+        }
+        if (n as usize) < size_of::<can_frame>() {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "short CAN frame read",
+            ));
+        }
+        if n as usize != size_of::<can_frame>() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "expected a classic CAN frame",
+            ));
+        }
+        return Ok(RxFrame {
+            bus,
+            raw_id: raw.can_id,
+            arbitration_id: arbitration_id(&raw),
+            extended: raw.can_id & CAN_EFF_FLAG != 0,
+            remote: raw.can_id & CAN_RTR_FLAG != 0,
+            error: raw.can_id & CAN_ERR_FLAG != 0,
+            dlc: raw.can_dlc,
+            data: raw.data,
+            timestamp: timestamp(&msg),
+        });
+    }
+}
+
+fn timestamp(msg: &libc::msghdr) -> Option<(u64, u32)> {
+    // recvmsg filled the aligned control buffer, which remains live during this walk.
+    unsafe {
+        let mut header = libc::CMSG_FIRSTHDR(msg);
+        while !header.is_null() {
+            if (*header).cmsg_level == libc::SOL_SOCKET
+                && (*header).cmsg_type == libc::SCM_TIMESTAMPING
+                && (*header).cmsg_len
+                    >= libc::CMSG_LEN(size_of::<[libc::timespec; 3]>() as u32) as usize
+            {
+                let stamps = libc::CMSG_DATA(header)
+                    .cast::<[libc::timespec; 3]>()
+                    .read_unaligned();
+                return [stamps[2], stamps[0]]
+                    .into_iter()
+                    .find(|stamp| stamp.tv_sec != 0 || stamp.tv_nsec != 0)
+                    .map(|stamp| (stamp.tv_sec as u64, stamp.tv_nsec as u32));
+            }
+            header = libc::CMSG_NXTHDR(msg, header);
+        }
+    }
+    None
+}
 
 pub fn send_can_frame(fd: &OwnedFd, frame: &CanFrame) -> io::Result<()> {
     if frame.id > CAN_EFF_MASK || frame.len > 8 {

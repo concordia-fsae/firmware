@@ -508,7 +508,6 @@ def rig_embedded_controller_model(
         rust_env = {
             "{}_BINDINGS_RS".format(controller_upper): ":bindings-rs",
             "{}_FEATURES_RS".format(controller_upper): ":features-rs",
-            "{}_YAMCAN_DECODE_RS".format(controller_upper): _controller_codegen_artifact(component, "rust_decode_generated.rs"),
             "{}_YAMCAN_MODEL_RS".format(controller_upper): _controller_codegen_artifact(component, "rust_model_generated.rs"),
             "{}_YAMCAN_RS".format(controller_upper): _controller_codegen_artifact(component, "yamcan.rs"),
         } | model_rust_env,

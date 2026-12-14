@@ -125,7 +125,7 @@ def generate_rust_library(
             codegen_target + "[rust_decode_generated.rs]",
         ],
         edition = "2024",
-        deps = [c_dep, "//tools/yamcan:frame"] + (deps if deps else []),
+        deps = [c_dep, "//tools/yamcan:frame", "//tools/yamcan:socketcan"] + (deps if deps else []),
         **kwargs
     )
 
