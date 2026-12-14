@@ -178,7 +178,7 @@ and unit. Discrete signals also expose their label when recognized. On an unknow
 ID or a decode failure, the application can log the original frame.
 For invalid lengths or checksums, `try_from` returns a decode error and `RxMessage::from` returns `Unhandled(frame)`. Counter
 continuity is a stream property checked by the embedded store. Call
-`rx_store::store(&can_frame)` under the application's store synchronization
+`store::store(&can_frame)` under the application's store synchronization
 when later reads through embedded signal getters are required.
 
 Private typed decode macros take a byte array and bit position, extract each

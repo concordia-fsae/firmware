@@ -1,22 +1,21 @@
-use core::ffi::{c_char, c_int};
-use std::error::Error;
-use std::ffi::CString;
 use std::io;
 use std::os::fd::{AsRawFd, RawFd};
 
+pub mod forward;
 mod rust_decode_generated;
 pub mod rust_faults_generated;
 pub mod rust_model_generated;
+pub mod store;
 pub mod yamcan;
 
-pub use rust_decode_generated::{
-    forward_route_for_bus, forward_route_for_pair, forward_routes_from_bus, rx_store,
+pub use forward::{
+    ForwardMessage, ForwardPolicy, ForwardRoute, forward_route_for_bus, forward_route_for_pair,
+    forward_routes_from_bus,
 };
 pub use rust_model_generated::{Bus, Network, SignalId, tx};
 pub use yamcan::{
-    BusDescriptor, BusInterfaceType, CanData, CanFrame, ForwardMessage, ForwardPolicy,
-    ForwardRoute, FrameDecodeError, MessageDescriptor, NetworkBus, RxFrame, SignalDescriptor,
-    SignalKind, SignalMeasurement,
+    BusDescriptor, BusInterfaceType, CanData, CanFrame, FrameDecodeError, MessageDescriptor,
+    NetworkBus, RxFrame, SignalDescriptor, SignalKind, SignalMeasurement,
 };
 
 pub use rust_model_generated::RxMessage;
@@ -208,24 +207,6 @@ impl Yamcan<YamcanSocketcan> {
     pub fn socketcan(bindings: &SocketBindings) -> io::Result<Self> {
         Ok(Self::new(YamcanSocketcan::open(bindings)?))
     }
-}
-
-unsafe extern "C" {
-    fn YAMCAN_shared_init_static();
-    fn YAMCAN_shared_init_shm(name: *const c_char) -> c_int;
-}
-
-pub fn init_static() {
-    unsafe { YAMCAN_shared_init_static() };
-}
-
-pub fn init_shmem(name: &str) -> Result<(), Box<dyn Error>> {
-    let c_name = CString::new(name)?;
-    let rc = unsafe { YAMCAN_shared_init_shm(c_name.as_ptr()) };
-    if rc != 0 {
-        return Err(format!("YAMCAN_shared_init_shm failed for '{name}'").into());
-    }
-    Ok(())
 }
 
 impl std::str::FromStr for Bus {

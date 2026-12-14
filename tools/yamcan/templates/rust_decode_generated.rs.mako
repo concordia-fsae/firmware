@@ -1,6 +1,6 @@
 /*
  * rust_decode_generated.rs
- * Generated Rust decode dispatch and network descriptors.
+ * Generated forwarding routes and route lookup.
  */
 
 <%!
@@ -83,12 +83,8 @@ for node in nodes:
             }
         )
 %>\
-use crate::rust_model_generated::Bus;
-use crate::yamcan::{
-    ForwardMessage,
-    ForwardPolicy,
-    ForwardRoute,
-};
+use crate::forward::{ForwardMessage, ForwardPolicy, ForwardRoute};
+use crate::Bus;
 
 %for route in forward_routes:
 static ${sanitize_ident(route["source_bus"] + "_" + route["dest_bus"] + "_forwarded_messages").upper()}: &[ForwardMessage] = &[
@@ -108,22 +104,6 @@ static YAMCAN_FORWARD_ROUTES: &[ForwardRoute<Bus>] = &[
     },
 %endfor
 ];
-
-pub mod rx_store {
-    use crate::yamcan::CanFrame;
-
-    unsafe extern "C" {
-        fn CANRX_storeFrame(rx: *const CanFrame);
-    }
-
-    /// Submit this frame to the configured embedded RX store and its stream validation.
-    ///
-    /// # Safety
-    /// The caller must serialize access to the selected store as required by YamcanConfig.
-    pub unsafe fn store(frame: &CanFrame) {
-        unsafe { CANRX_storeFrame(frame); }
-    }
-}
 
 %for bus in bus_order:
 const FORWARD_ROUTES_${sanitize_ident(bus).upper()}: &[ForwardRoute<Bus>] = &[
