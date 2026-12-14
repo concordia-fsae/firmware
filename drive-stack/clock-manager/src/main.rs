@@ -6,7 +6,7 @@ use std::process::Command;
 use yamcan_clock::rust_model_generated::{
     FaultStatus, GpsFixDimension, GpsQualityIndicator, VehVCFRONTGpsDate, VehVCFRONTGpsDiagnostics,
 };
-use yamcan_clock::{Bus, NetworkBus, RxMessage, SocketBinding, SocketBindings, Yamcan};
+use yamcan_clock::{Backend, Bus, NetworkBus, RxMessage, SocketBinding, Yamcan, YamcanSocketcan};
 
 const CLOCK_SET_UTC_OFFSET_HOURS: i64 = -4;
 
@@ -118,9 +118,10 @@ fn main() -> Result<()> {
         bail!("--required-seconds must be at least 1");
     }
 
-    let bindings = SocketBindings::from([(Bus::Veh, SocketBinding::new(opts.iface.as_str()))]);
-    let yamcan =
-        Yamcan::socketcan(&bindings).with_context(|| format!("failed to open {}", opts.iface))?;
+    let binding = SocketBinding::new(opts.iface.as_str());
+    let socket = YamcanSocketcan::open(Bus::Veh, &binding)
+        .with_context(|| format!("failed to open {}", opts.iface))?;
+    let yamcan = Yamcan::new()?.add_backend(socket)?;
     info!("listening on {} for GPS messages", Bus::Veh.as_str());
 
     set_ntp(&opts, true).context("failed to enable NTP while waiting for GPS lock")?;

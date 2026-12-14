@@ -9,7 +9,7 @@ use conUDS::modules::uds::UdsWorkerHandle;
 use log::{info, warn};
 use tokio::sync::{Mutex, RwLock, broadcast, oneshot};
 
-use yamcan_dashboard::{Bus, NetworkBus, SocketBinding, SocketBindings, Yamcan};
+use yamcan_dashboard::{Backend, Bus, NetworkBus, SocketBinding, Yamcan, YamcanSocketcan};
 
 use crate::Opts;
 use crate::controllers::{
@@ -252,8 +252,8 @@ async fn receive_dashboard_can(iface: &str, state: &AppState) {
 }
 
 async fn receive_dashboard_frames(iface: &str, state: &AppState) -> io::Result<()> {
-    let bindings = SocketBindings::from([(Bus::Veh, SocketBinding::new(iface))]);
-    let mut yamcan = Yamcan::socketcan(&bindings)?;
+    let socket = YamcanSocketcan::open(Bus::Veh, &SocketBinding::new(iface))?;
+    let mut yamcan = Yamcan::new()?.add_backend(socket)?;
     yamcan.set_nonblocking(true);
     let yamcan = tokio::io::unix::AsyncFd::new(yamcan)?;
     loop {
