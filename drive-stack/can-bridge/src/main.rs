@@ -1,3 +1,5 @@
+use std::collections::{HashSet, hash_map::Entry};
+use std::str::FromStr;
 use std::thread;
 use std::time::Duration;
 
@@ -5,19 +7,19 @@ use clap::Parser;
 
 use can_bridge::{EventProcessor, Filter, Filters, LogOptions, LogOutputs};
 use yamcan_generated::{
-    Bus, Message, Network, NetworkBus, ReceiveFilter, SocketBinding, SocketBindings, SocketMode,
-    Yamcan, YamcanSocketcan, forward_route_for_pair, forward_routes_from_bus,
+    Bus, Network, NetworkBus, ReceiveFilter, SocketBinding, SocketBindings, SocketMode, Yamcan,
+    YamcanSocketcan,
 };
 
 #[derive(Parser, Debug)]
 #[command(
     name = "can-bridge",
-    about = "Read one CAN interface, decode deterministically with yamcan, and emit raw plus decoded events."
+    about = "Read and log CAN traffic, and forward between configured buses."
 )]
 pub struct Args {
-    /// Logical bus from the generated Yamcan network.
-    #[arg(long, value_name = "BUS")]
-    bus: Bus,
+    /// Bind a logical bus to a SocketCAN interface. Repeat for multiple buses.
+    #[arg(long, value_name = "BUS=IFACE", value_delimiter = ',', required = true)]
+    bus: Vec<BusInterface>,
 
     #[arg(long = "id", short = 'i', value_name = "ID|START-END")]
     ids: Vec<String>,
@@ -28,88 +30,54 @@ pub struct Args {
     #[arg(long = "sig", short = 's', value_name = "SUBSTR")]
     sigs: Vec<String>,
 
-    #[arg(value_name = "IFACE")]
-    input: String,
-
-    #[arg(long = "forward-iface")]
-    forward_iface: Option<String>,
-
     #[command(flatten)]
     logging: LogOptions,
 }
 
+#[derive(Clone, Debug)]
+struct BusInterface {
+    bus: Bus,
+    iface: String,
+}
+
+impl FromStr for BusInterface {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let (bus, iface) = value
+            .split_once('=')
+            .filter(|(bus, iface)| !bus.is_empty() && !iface.is_empty() && !iface.contains('='))
+            .ok_or_else(|| format!("expected BUS=IFACE, got '{value}'"))?;
+        Ok(Self {
+            bus: bus.parse()?,
+            iface: iface.to_owned(),
+        })
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
-    let bus = args.bus;
-
-    let routes = forward_routes_from_bus(bus);
+    let mut bindings = SocketBindings::new();
+    let mut interfaces = HashSet::new();
+    for BusInterface { bus, iface } in &args.bus {
+        let Entry::Vacant(entry) = bindings.entry(*bus) else {
+            return Err(format!("duplicate CAN bus {}", bus.as_str()).into());
+        };
+        if !interfaces.insert(iface.as_str()) {
+            return Err(format!("duplicate CAN interface {iface}").into());
+        }
+        entry.insert(
+            SocketBinding::new(iface.as_str()).with_mode(SocketMode::Receive(ReceiveFilter::All)),
+        );
+    }
 
     let filters = Filters::from_parts(&args.ids, &args.msgs, &args.sigs)?;
     let status_enabled = args.logging.status_enabled();
     if status_enabled {
-        println!("[bridge] listening on {}:{}", args.input, bus.as_str());
         print_filter_summary(&filters);
-        if let Some(route) = routes.first() {
-            println!(
-                "[forward] route {} -> {}",
-                route.source_bus.as_str(),
-                route.dest_bus.as_str()
-            );
-        }
-    }
-    let outputs = LogOutputs::open(&args.logging, bus.as_str())?;
-
-    if routes.len() > 1 && args.forward_iface.is_some() {
-        return Err(format!(
-            "Multiple forwarding routes are defined for bus '{}'; explicit route selection is not implemented yet",
-            bus.as_str()
-        )
-        .into());
     }
 
-    let mut bindings = SocketBindings::from([(
-        bus,
-        SocketBinding::new(args.input.as_str()).with_mode(SocketMode::Receive(ReceiveFilter::All)),
-    )]);
-    let mut forwarding = Vec::new();
-    match (routes.first(), args.forward_iface.as_deref()) {
-        (Some(route), Some(dest)) => {
-            if !Network::bus_descriptor_for(route.dest_bus).is_some_and(|desc| desc.is_virtual()) {
-                return Err(format!(
-                    "Forward destination {} must be a virtual bus",
-                    route.dest_bus.as_str()
-                )
-                .into());
-            }
-            forwarding.push(*route);
-            let mode = match forward_route_for_pair(route.dest_bus, bus) {
-                Some(reverse) => {
-                    forwarding.push(*reverse);
-                    SocketMode::Receive(ReceiveFilter::All)
-                }
-                None => SocketMode::TransmitOnly,
-            };
-            if bindings
-                .insert(route.dest_bus, SocketBinding::new(dest).with_mode(mode))
-                .is_some()
-            {
-                return Err(format!("duplicate CAN bus {}", route.dest_bus.as_str()).into());
-            }
-        }
-        (Some(route), None) => {
-            if status_enabled {
-                eprintln!(
-                    "[forward] no --forward-iface supplied for {}",
-                    route.dest_bus.as_str()
-                );
-            }
-        }
-        (None, Some(dest)) => {
-            return Err(format!("No forwarding route from {} to {dest}", bus.as_str()).into());
-        }
-        (None, None) => {}
-    }
-
+    let outputs = LogOutputs::open(&args.logging, args.bus[0].bus.as_str())?;
     let mut processor = EventProcessor::new(filters, outputs);
     let open_yamcan = || -> std::io::Result<Yamcan> {
         let backends = YamcanSocketcan::open_bindings(&bindings)?;
@@ -117,6 +85,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .into_iter()
             .try_fold(Yamcan::new()?, Yamcan::add_backend)
     };
+    let forwarding = Network::get_routes().for_buses(bindings.keys().copied());
+    if status_enabled {
+        for BusInterface { bus, iface } in &args.bus {
+            println!("[bridge] binding {iface}:{}", bus.as_str());
+        }
+        for route in forwarding.iter() {
+            println!(
+                "[forward] route {} -> {}",
+                route.source_bus.as_str(),
+                route.dest_bus.as_str()
+            );
+        }
+    }
     loop {
         let yamcan = match open_yamcan() {
             Ok(yamcan) => yamcan,
@@ -134,25 +115,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     break;
                 }
             };
-            if let Some(route) = forwarding
-                .iter()
-                .find(|route| route.source_bus == event.bus())
-            {
-                let id = event.arbitration_id();
-                if route.forwards_id(id) {
-                    if let Err(error) =
-                        yamcan.send(Message::from_received(route.dest_bus, event.frame()))
-                    {
-                        let message_name = route
-                            .forwarded_message_for_id(id)
-                            .map(|message| message.name)
-                            .unwrap_or("unknown");
+            if let Some(messages) = forwarding.get_routed_messages(&event) {
+                for message in messages {
+                    let destination = message.bus();
+                    if let Err(error) = yamcan.send(message) {
                         eprintln!(
                             "[forward] failed {} -> {} for {} (0x{:X}): {error}",
-                            route.source_bus.as_str(),
-                            route.dest_bus.as_str(),
-                            message_name,
-                            id
+                            event.bus().as_str(),
+                            destination.as_str(),
+                            event.name().unwrap_or("unknown"),
+                            event.arbitration_id()
                         );
                     }
                 }

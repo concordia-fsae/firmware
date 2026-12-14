@@ -1,14 +1,10 @@
-use crate::NetworkBus;
+use std::collections::HashSet;
 
-pub use crate::rust_routes_generated::{
-    forward_route_for_bus, forward_route_for_pair, forward_routes_from_bus,
-};
+use crate::rust_model_generated::{Bus, Network, RxMessage};
+use crate::yamcan::Message;
 
-#[derive(Clone, Copy, Debug)]
-pub struct ForwardMessage {
-    pub id: u32,
-    pub name: &'static str,
-}
+#[path = "rust_routes_generated.rs"]
+mod routes;
 
 #[derive(Clone, Copy, Debug)]
 pub enum ForwardPolicy {
@@ -17,27 +13,60 @@ pub enum ForwardPolicy {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct ForwardRoute<B: NetworkBus> {
-    pub source_bus: B,
-    pub dest_bus: B,
+pub struct ForwardRoute {
+    pub source_bus: Bus,
+    pub dest_bus: Bus,
     pub policy: ForwardPolicy,
-    pub forwarded_messages: &'static [ForwardMessage],
+    bridged_ids: &'static [u32],
 }
 
-impl<B: NetworkBus> ForwardRoute<B> {
-    pub fn forwards_id(&self, id: u32) -> bool {
+impl ForwardRoute {
+    fn forwards_id(&self, id: u32) -> bool {
         match self.policy {
             ForwardPolicy::All => true,
-            ForwardPolicy::Bridged => self
-                .forwarded_messages
-                .iter()
-                .any(|message| message.id == id),
+            ForwardPolicy::Bridged => self.bridged_ids.binary_search(&id).is_ok(),
         }
     }
+}
 
-    pub fn forwarded_message_for_id(&self, id: u32) -> Option<&'static ForwardMessage> {
-        self.forwarded_messages
+/// The forwarding routes available to an application.
+pub struct Routes {
+    routes: Vec<ForwardRoute>,
+}
+
+impl Routes {
+    /// Keep routes whose source and destination buses are available.
+    pub fn for_buses(mut self, buses: impl IntoIterator<Item = Bus>) -> Self {
+        let buses: HashSet<_> = buses.into_iter().collect();
+        self.routes
+            .retain(|route| buses.contains(&route.source_bus) && buses.contains(&route.dest_bus));
+        self
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &ForwardRoute> {
+        self.routes.iter()
+    }
+
+    /// Return outgoing messages for all matching routes, or None when none match.
+    pub fn get_routed_messages(&self, received: &RxMessage) -> Option<Vec<Message>> {
+        let frame = received.frame();
+        let messages: Vec<_> = self
+            .routes
             .iter()
-            .find(|message| message.id == id)
+            .filter(|route| {
+                route.source_bus == frame.bus && route.forwards_id(frame.arbitration_id())
+            })
+            .map(|route| Message::from_received(route.dest_bus, frame))
+            .collect();
+        (!messages.is_empty()).then_some(messages)
+    }
+}
+
+impl Network {
+    /// Forwarding routes declared for this generated node.
+    pub fn get_routes() -> Routes {
+        Routes {
+            routes: routes::ROUTES.to_vec(),
+        }
     }
 }

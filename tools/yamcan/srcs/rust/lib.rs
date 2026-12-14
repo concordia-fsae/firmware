@@ -3,17 +3,12 @@ use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::{fmt, io};
 
 pub mod forward;
-mod rust_routes_generated;
 pub mod rust_faults_generated;
 pub mod rust_model_generated;
 mod socketcan;
 pub mod store;
 pub mod yamcan;
 
-pub use forward::{
-    ForwardMessage, ForwardPolicy, ForwardRoute, forward_route_for_bus, forward_route_for_pair,
-    forward_routes_from_bus,
-};
 pub use rust_model_generated::{Bus, Network, SignalId, tx};
 pub use socketcan::{ReceiveFilter, SocketBinding, SocketBindings, SocketMode, YamcanSocketcan};
 pub use yamcan::{
