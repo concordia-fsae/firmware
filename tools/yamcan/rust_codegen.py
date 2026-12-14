@@ -344,6 +344,27 @@ def rust_model_context(nodes, can_bus_defs):
                         codec_message_entry(bus, message.name, message)
                     )
                     seen_codec_message_idents.add(msg_ident)
+    forward_routes = []
+    for node in nodes:
+        for route in node.forwarding_routes:
+            source = route["source_bus"]
+            destination = route["dest_bus"]
+            bridged_ids = []
+            if route["policy"] == "bridged":
+                bridged_ids = sorted(
+                    {
+                        can_bus_defs[source].messages[name].id
+                        for name in route["bridged_messages"]
+                    }
+                )
+            forward_routes.append(
+                {
+                    "source_variant": rust_pascal(source),
+                    "dest_variant": rust_pascal(destination),
+                    "policy": route["policy"],
+                    "bridged_ids": bridged_ids,
+                }
+            )
     return {
         "bus_order": bus_order,
         "bus_messages": bus_messages,
@@ -352,5 +373,6 @@ def rust_model_context(nodes, can_bus_defs):
         "frame_decoders": frame_decoders,
         "extern_getters": extern_getters,
         "discrete_enums": discrete_enums,
+        "forward_routes": forward_routes,
         "can_bus_defs": can_bus_defs,
     }

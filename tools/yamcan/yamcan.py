@@ -1042,15 +1042,11 @@ def codegen(
         if rust_codegen:
             makos += [
                 ["rust_faults_generated.rs.mako", {"nodes": [can_nodes[node]]}],
-                [
-                    "rust_routes_generated.rs.mako",
-                    {"nodes": [can_nodes[node]], "can_bus_defs": can_bus_defs},
-                ],
             ]
             rust_context = rust_model_context([can_nodes[node]], can_bus_defs)
             makos += [
                 [f"rust_{part}_generated.rs.mako", rust_context]
-                for part in ("model", "descriptors", "decode", "encode")
+                for part in ("model", "descriptors", "decode", "encode", "routes")
             ]
         for template in makos:
             rendered = mako_lookup.get_template(template[0]).render(**template[1])

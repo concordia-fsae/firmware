@@ -8,7 +8,7 @@ from rust_codegen import rust_pascal
 use super::*;
 use super::descriptors::{YAMCAN_MESSAGE_CODECS, YAMCAN_SIGNAL_CODECS};
 use super::tx::*;
-use crate::yamcan::{CanFrame, MessageDescriptor, raw_mask};
+use crate::yamcan::{CanFrame, Message, MessageDescriptor, raw_mask};
 
 %for bus, messages in tx_bus_messages.items():
   %for msg in messages:
@@ -27,7 +27,11 @@ use crate::yamcan::{CanFrame, MessageDescriptor, raw_mask};
         args.append("counter")
 %>\
     impl ${ty} {
-        pub fn encode(&self${", counter: u8" if msg["counter"] else ""}) -> CanFrame {
+        pub fn encode(&self${", counter: u8" if msg["counter"] else ""}) -> Message {
+            Message::from_encoded(Bus::${rust_pascal(bus)}, self.encode_frame(${"counter" if msg["counter"] else ""}))
+        }
+
+        pub fn encode_frame(&self${", counter: u8" if msg["counter"] else ""}) -> CanFrame {
             unsafe extern "C" {
                 fn ${symbol}(${", ".join(ffi + ["frame: *mut CanFrame"])});
             }
