@@ -15,6 +15,7 @@ import zlib
 
 from classes.Can import CanBus, CanMessage, CanNode, CanSignal, DiscreteValues
 from classes.Types import *
+from rust_codegen import rust_model_context
 
 NODE_FILE = "{name}.yaml"
 MESSAGE_FILE = "{name}-message.yaml"
@@ -1042,13 +1043,14 @@ def codegen(
             makos += [
                 ["rust_faults_generated.rs.mako", {"nodes": [can_nodes[node]]}],
                 [
-                    "rust_model_generated.rs.mako",
+                    "rust_routes_generated.rs.mako",
                     {"nodes": [can_nodes[node]], "can_bus_defs": can_bus_defs},
                 ],
-                [
-                    "rust_decode_generated.rs.mako",
-                    {"nodes": [can_nodes[node]], "can_bus_defs": can_bus_defs},
-                ],
+            ]
+            rust_context = rust_model_context([can_nodes[node]], can_bus_defs)
+            makos += [
+                [f"rust_{part}_generated.rs.mako", rust_context]
+                for part in ("model", "descriptors", "decode", "encode")
             ]
         for template in makos:
             rendered = mako_lookup.get_template(template[0]).render(**template[1])
