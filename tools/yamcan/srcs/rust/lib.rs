@@ -1,22 +1,20 @@
-use core::ffi::{c_char, c_int};
-use std::error::Error;
-use std::ffi::CString;
-use std::io;
-use std::os::fd::{AsRawFd, RawFd};
+use std::collections::HashMap;
+use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::{fmt, io};
 
-mod rust_decode_generated;
+pub mod forward;
 pub mod rust_faults_generated;
 pub mod rust_model_generated;
+mod socketcan;
+pub mod store;
 pub mod yamcan;
 
-pub use rust_decode_generated::{
-    forward_route_for_bus, forward_route_for_pair, forward_routes_from_bus, rx_store,
-};
 pub use rust_model_generated::{Bus, Network, SignalId, tx};
+pub use socketcan::{ReceiveFilter, SocketBinding, SocketBindings, SocketMode, YamcanSocketcan};
 pub use yamcan::{
-    BusDescriptor, BusInterfaceType, CanData, CanFrame, ForwardMessage, ForwardPolicy,
-    ForwardRoute, FrameDecodeError, MessageDescriptor, NetworkBus, RxFrame, SignalDescriptor,
-    SignalKind, SignalMeasurement,
+    BusDescriptor, BusInterfaceType, CanData, CanFrame, FrameDecodeError, Message,
+    MessageDescriptor, MessageFrame, NetworkBus, RxFrame, SignalDescriptor, SignalKind,
+    SignalMeasurement,
 };
 
 pub use rust_model_generated::RxMessage;
@@ -51,31 +49,154 @@ impl RxMessage {
     }
 }
 
-pub use yamcan_socketcan::{ReceiveFilter, SocketMode};
+/// A frame transport for one generated bus.
+pub trait Backend: Send + Sync {
+    type Binding
+    where
+        Self: Sized;
 
-pub trait Backend {
-    fn recv_frame(&self, nonblocking: bool) -> io::Result<RxFrame>;
-    fn forward(&self, bus: Bus, frame: &RxFrame) -> io::Result<()>;
+    /// Open one backend for the given bus.
+    fn open(bus: Bus, binding: &Self::Binding) -> io::Result<Self>
+    where
+        Self: Sized;
+
+    fn bus(&self) -> Bus;
+
+    /// Readiness descriptor, or None for a transmit-only backend.
+    fn receive_fd(&self) -> Option<BorrowedFd<'_>>;
+
+    /// Receive one frame without blocking.
+    fn recv_frame(&self) -> io::Result<RxFrame>;
+
+    /// Send a frame on this backend's bus.
+    fn send_frame(&self, frame: &MessageFrame) -> io::Result<()>;
 }
 
-pub struct Yamcan<B: Backend = YamcanSocketcan> {
-    nonblocking: bool,
-    backend: B,
+#[derive(Debug)]
+pub enum RecvError {
+    Poll(io::Error),
+    Read { bus: Bus, error: io::Error },
 }
 
-impl<B: Backend> Yamcan<B> {
-    pub fn new(backend: B) -> Self {
-        Self {
-            nonblocking: false,
-            backend,
+impl fmt::Display for RecvError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Poll(error) => write!(f, "CAN receive poll failed: {error}"),
+            Self::Read { bus, error } => {
+                write!(f, "CAN receive on {} failed: {error}", bus.as_str())
+            }
         }
     }
+}
 
-    /// Receive a typed message and retain the original frame for logging or forwarding.
-    pub fn recv(&self) -> io::Result<RxMessage> {
-        self.backend
-            .recv_frame(self.nonblocking)
-            .map(RxMessage::from)
+impl std::error::Error for RecvError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Poll(error) | Self::Read { error, .. } => Some(error),
+        }
+    }
+}
+
+impl From<RecvError> for io::Error {
+    fn from(error: RecvError) -> Self {
+        match error {
+            RecvError::Poll(error) | RecvError::Read { error, .. } => error,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum SendError {
+    UnboundBus(Bus),
+    Write { bus: Bus, error: io::Error },
+}
+
+impl fmt::Display for SendError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnboundBus(bus) => write!(f, "unbound CAN bus {}", bus.as_str()),
+            Self::Write { bus, error } => write!(f, "CAN send on {} failed: {error}", bus.as_str()),
+        }
+    }
+}
+
+impl std::error::Error for SendError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::UnboundBus(_) => None,
+            Self::Write { error, .. } => Some(error),
+        }
+    }
+}
+
+pub struct Yamcan {
+    nonblocking: bool,
+    backends: HashMap<Bus, Box<dyn Backend>>,
+    // epoll stores an index into this list for each receive backend.
+    receive_buses: Vec<Bus>,
+    ready: OwnedFd,
+}
+
+impl Yamcan {
+    pub fn new() -> io::Result<Self> {
+        let fd = unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self {
+            nonblocking: false,
+            backends: HashMap::new(),
+            receive_buses: Vec::new(),
+            ready: unsafe { OwnedFd::from_raw_fd(fd) },
+        })
+    }
+
+    /// Register an opened backend, which may use a different transport.
+    pub fn add_backend(mut self, backend: impl Backend + 'static) -> io::Result<Self> {
+        let bus = backend.bus();
+        if self.backends.contains_key(&bus) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("duplicate CAN bus {}", bus.as_str()),
+            ));
+        }
+        if let Some(receive_fd) = backend.receive_fd() {
+            let mut event = libc::epoll_event {
+                events: libc::EPOLLIN as u32,
+                u64: self.receive_buses.len() as u64,
+            };
+            if unsafe {
+                libc::epoll_ctl(
+                    self.ready.as_raw_fd(),
+                    libc::EPOLL_CTL_ADD,
+                    receive_fd.as_raw_fd(),
+                    &mut event,
+                )
+            } < 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            self.receive_buses.push(bus);
+        }
+        self.backends.insert(bus, Box::new(backend));
+        Ok(self)
+    }
+
+    /// Receive a typed message and retain its source frame.
+    pub fn recv(&self) -> Result<RxMessage, RecvError> {
+        loop {
+            let bus = self
+                .wait_readable(self.nonblocking)
+                .map_err(RecvError::Poll)?;
+            match self.backends[&bus].recv_frame() {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
+                result => {
+                    return result
+                        .map(RxMessage::from)
+                        .map_err(|error| RecvError::Read { bus, error });
+                }
+            }
+        }
     }
 
     /// Return WouldBlock when the receive queue is empty.
@@ -83,149 +204,50 @@ impl<B: Backend> Yamcan<B> {
         self.nonblocking = enabled;
     }
 
-    /// Forward the original frame on the selected interface.
-    pub fn forward(&self, bus: Bus, frame: &RxFrame) -> io::Result<()> {
-        self.backend.forward(bus, frame)
+    /// Send an outgoing message on its destination bus.
+    pub fn send(&self, message: Message) -> Result<(), SendError> {
+        let bus = message.bus();
+        let backend = self.backends.get(&bus).ok_or(SendError::UnboundBus(bus))?;
+        backend
+            .send_frame(message.frame())
+            .map_err(|error| SendError::Write { bus, error })
     }
-}
 
-impl<B: Backend + AsRawFd> AsRawFd for Yamcan<B> {
-    fn as_raw_fd(&self) -> RawFd {
-        self.backend.as_raw_fd()
-    }
-}
-
-/// SocketCAN settings for a logical bus.
-pub struct SocketBinding {
-    pub iface: String,
-    pub mode: SocketMode,
-}
-
-impl SocketBinding {
-    /// Receive the generated network's configured message IDs by default.
-    pub fn new(iface: impl Into<String>) -> Self {
-        Self {
-            iface: iface.into(),
-            mode: SocketMode::Receive(ReceiveFilter::Configured),
+    fn wait_readable(&self, nonblocking: bool) -> io::Result<Bus> {
+        if self.receive_buses.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "no receive backends configured",
+            ));
         }
-    }
-
-    pub fn with_mode(mut self, mode: SocketMode) -> Self {
-        self.mode = mode;
-        self
-    }
-}
-
-/// One SocketCAN binding per generated bus.
-pub type SocketBindings = std::collections::HashMap<Bus, SocketBinding>;
-
-pub struct YamcanSocketcan {
-    sockets: yamcan_socketcan::SocketCan,
-    bindings: Vec<Bus>,
-}
-
-impl YamcanSocketcan {
-    pub fn open(bindings: &SocketBindings) -> io::Result<Self> {
-        Self::with_opener(bindings, yamcan_socketcan::open_socket)
-    }
-
-    /// Open one SocketCAN-compatible socket per binding using the supplied opener.
-    pub fn with_opener(
-        config: &SocketBindings,
-        mut open_socket: impl FnMut(&str, Option<&[u32]>) -> io::Result<std::os::fd::OwnedFd>,
-    ) -> io::Result<Self> {
-        let mut interfaces = std::collections::HashSet::new();
-        let mut bindings = Vec::with_capacity(config.len());
-        let mut sockets = Vec::with_capacity(config.len());
-        for (&bus, binding) in config {
-            let iface = binding.iface.as_str();
-            let mode = binding.mode;
-            if !interfaces.insert(iface) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("duplicate CAN interface {iface}"),
-                ));
-            }
-            let ids = match mode {
-                SocketMode::Receive(ReceiveFilter::Configured) => Some(
-                    Network::message_descriptors()
-                        .iter()
-                        .filter(|desc| desc.bus == bus)
-                        .map(|desc| desc.id)
-                        .collect::<Vec<_>>(),
-                ),
-                SocketMode::Receive(ReceiveFilter::All) => None,
-                SocketMode::TransmitOnly => Some(Vec::new()),
-            };
-            let fd = open_socket(iface, ids.as_deref()).map_err(|err| {
-                io::Error::new(err.kind(), format!("opening CAN interface {iface}: {err}"))
-            })?;
-            sockets.push((fd, mode));
-            bindings.push(bus);
-        }
-        Ok(Self {
-            sockets: yamcan_socketcan::SocketCan::new(sockets)?,
-            bindings,
-        })
-    }
-}
-
-impl Backend for YamcanSocketcan {
-    fn recv_frame(&self, nonblocking: bool) -> io::Result<RxFrame> {
         loop {
-            let index = self.sockets.wait_readable(nonblocking)?;
-            let bus = self.bindings[index];
-            match yamcan_socketcan::try_recv_frame(self.sockets.socket(index), bus) {
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
-                result => return result,
+            let mut event = libc::epoll_event { events: 0, u64: 0 };
+            let timeout = if nonblocking { 0 } else { -1 };
+            let rc = unsafe { libc::epoll_wait(self.ready.as_raw_fd(), &mut event, 1, timeout) };
+            if rc < 0 {
+                let err = io::Error::last_os_error();
+                if err.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(err);
             }
+            if rc == 0 {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            if event.events & libc::EPOLLIN as u32 != 0 {
+                return Ok(self.receive_buses[event.u64 as usize]);
+            }
+            return Err(io::Error::other(
+                "CAN receive backend reported a hangup or error",
+            ));
         }
     }
-
-    fn forward(&self, bus: Bus, frame: &RxFrame) -> io::Result<()> {
-        let index = self
-            .bindings
-            .iter()
-            .position(|bound| *bound == bus)
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("unbound CAN bus {}", bus.as_str()),
-                )
-            })?;
-        let raw = yamcan_socketcan::raw_can_frame(frame.raw_id, frame.dlc, frame.data);
-        yamcan_socketcan::send_raw_can_frame(self.sockets.socket(index), &raw)
-    }
 }
 
-impl AsRawFd for YamcanSocketcan {
+impl AsRawFd for Yamcan {
     fn as_raw_fd(&self) -> RawFd {
-        self.sockets.as_raw_fd()
+        self.ready.as_raw_fd()
     }
-}
-
-impl Yamcan<YamcanSocketcan> {
-    pub fn socketcan(bindings: &SocketBindings) -> io::Result<Self> {
-        Ok(Self::new(YamcanSocketcan::open(bindings)?))
-    }
-}
-
-unsafe extern "C" {
-    fn YAMCAN_shared_init_static();
-    fn YAMCAN_shared_init_shm(name: *const c_char) -> c_int;
-}
-
-pub fn init_static() {
-    unsafe { YAMCAN_shared_init_static() };
-}
-
-pub fn init_shmem(name: &str) -> Result<(), Box<dyn Error>> {
-    let c_name = CString::new(name)?;
-    let rc = unsafe { YAMCAN_shared_init_shm(c_name.as_ptr()) };
-    if rc != 0 {
-        return Err(format!("YAMCAN_shared_init_shm failed for '{name}'").into());
-    }
-    Ok(())
 }
 
 impl std::str::FromStr for Bus {

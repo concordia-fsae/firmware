@@ -35,11 +35,17 @@ def _codegen_outs(rust_wrapper: bool = False):
     outs["MessagePack_private.h"] = ["generated/MessagePack_private.h"]
     outs["sources"] = _GENERATED_SOURCES
     if rust_wrapper:
+        outs["socketcan.rs"] = ["generated/socketcan.rs"]
         outs["lib.rs"] = ["generated/lib.rs"]
+        outs["store.rs"] = ["generated/store.rs"]
         outs["yamcan.rs"] = ["generated/yamcan.rs"]
         outs["rust_faults_generated.rs"] = ["generated/rust_faults_generated.rs"]
         outs["rust_model_generated.rs"] = ["generated/rust_model_generated.rs"]
+        outs["rust_descriptors_generated.rs"] = ["generated/rust_descriptors_generated.rs"]
+        outs["rust_routes_generated.rs"] = ["generated/rust_routes_generated.rs"]
         outs["rust_decode_generated.rs"] = ["generated/rust_decode_generated.rs"]
+        outs["rust_encode_generated.rs"] = ["generated/rust_encode_generated.rs"]
+        outs["forward.rs"] = ["generated/forward.rs"]
     return outs
 
 def _codegen_cmd(node: str, rust_wrapper: bool = False):
@@ -53,7 +59,10 @@ def _codegen_cmd(node: str, rust_wrapper: bool = False):
         cmd += " --rust-codegen"
         cmd += (
             " && cp ${TOOLDIR}/srcs/rust/lib.rs ${OUT}/generated/lib.rs" +
-            " && cp ${TOOLDIR}/srcs/rust/yamcan.rs ${OUT}/generated/yamcan.rs"
+            " && cp ${TOOLDIR}/srcs/rust/yamcan.rs ${OUT}/generated/yamcan.rs" +
+            " && cp ${TOOLDIR}/srcs/rust/forward.rs ${OUT}/generated/forward.rs" +
+            " && cp ${TOOLDIR}/srcs/rust/store.rs ${OUT}/generated/store.rs" +
+            " && cp ${TOOLDIR}/srcs/rust/socketcan.rs ${OUT}/generated/socketcan.rs"
         )
     return cmd
 
@@ -119,13 +128,19 @@ def generate_rust_library(
         crate_root = "generated/lib.rs",
         srcs = [
             codegen_target + "[lib.rs]",
+            codegen_target + "[socketcan.rs]",
             codegen_target + "[yamcan.rs]",
+            codegen_target + "[store.rs]",
             codegen_target + "[rust_faults_generated.rs]",
             codegen_target + "[rust_model_generated.rs]",
+            codegen_target + "[rust_descriptors_generated.rs]",
+            codegen_target + "[rust_routes_generated.rs]",
             codegen_target + "[rust_decode_generated.rs]",
+            codegen_target + "[rust_encode_generated.rs]",
+            codegen_target + "[forward.rs]",
         ],
         edition = "2024",
-        deps = [c_dep, "//tools/yamcan:frame", "//tools/yamcan:socketcan"] + (deps if deps else []),
+        deps = [c_dep, "//tools/yamcan:frame", "//third_party:libc"] + (deps if deps else []),
         **kwargs
     )
 

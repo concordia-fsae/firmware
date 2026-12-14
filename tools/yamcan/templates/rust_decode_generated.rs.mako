@@ -1,157 +1,128 @@
 /*
  * rust_decode_generated.rs
- * Generated Rust decode dispatch and network descriptors.
+ * Generated Rust receive decoders and store accessors.
  */
-
 <%!
-def sanitize_ident(name):
-    chars = []
-    for ch in name:
-        if ch.isalnum():
-            chars.append(ch)
-        else:
-            chars.append("_")
-
-    ident = "".join(chars).strip("_")
-    if not ident:
-        ident = "value"
-    if ident[0].isdigit():
-        ident = "_" + ident
-    return ident
-
-
-def rust_pascal(name):
-    sanitized = sanitize_ident(name)
-    parts = []
-    current = ""
-    for idx, ch in enumerate(sanitized):
-        if ch == "_":
-            if current:
-                parts.append(current)
-                current = ""
-            continue
-        if (
-            current
-            and ch.isupper()
-            and (current[-1].islower() or (idx + 1 < len(sanitized) and sanitized[idx + 1].islower()))
-        ):
-            parts.append(current)
-            current = ch
-            continue
-        current += ch
-
-    if current:
-        parts.append(current)
-
-    if not parts:
-        return "Value"
-    return "".join(part[:1].upper() + part[1:] for part in parts)
-%>
-<%
-bus_order = []
-forward_routes = []
-
-for node in nodes:
-    for bus in node.on_buses:
-        if bus not in bus_order:
-            bus_order.append(bus)
-
-    for route in getattr(node, "forwarding_routes", []):
-        forwarded_messages = []
-        seen_forwarded_ids = set()
-        if route["policy"] == "all":
-            for message in can_bus_defs[route["source_bus"]].messages.values():
-                if route["source_bus"] not in message.source_buses or message.id in seen_forwarded_ids:
-                    continue
-                forwarded_messages.append({"name": message.name, "id": message.id})
-                seen_forwarded_ids.add(message.id)
-        else:
-            for msg_name in route.get("bridged_messages", []):
-                message = can_bus_defs[route["source_bus"]].messages[msg_name]
-                if message.id in seen_forwarded_ids:
-                    continue
-                forwarded_messages.append({"name": message.name, "id": message.id})
-                seen_forwarded_ids.add(message.id)
-        forward_routes.append(
-            {
-                "source_bus": route["source_bus"],
-                "source_variant": rust_pascal(route["source_bus"]),
-                "dest_bus": route["dest_bus"],
-                "dest_variant": rust_pascal(route["dest_bus"]),
-                "policy": route["policy"],
-                "forwarded_messages": forwarded_messages,
-            }
-        )
+from rust_codegen import rust_pascal
 %>\
-use crate::rust_model_generated::Bus;
-use crate::yamcan::{
-    ForwardMessage,
-    ForwardPolicy,
-    ForwardRoute,
-};
+use core::ffi::c_int;
 
-%for route in forward_routes:
-static ${sanitize_ident(route["source_bus"] + "_" + route["dest_bus"] + "_forwarded_messages").upper()}: &[ForwardMessage] = &[
-%for message in route["forwarded_messages"]:
-    ForwardMessage { id: ${message["id"]}u32, name: "${message["name"]}" },
+use super::*;
+use crate::yamcan::{FrameDecodeError, raw_mask};
+
+unsafe extern "C" {
+%for decoder, fields in frame_decoders.items():
+  %if any(field["enum_type"] for field in fields):
+    fn ${decoder}(payload: *const u8, len: u8, ${", ".join(f"field{i}: *mut {f['raw_type']}" for i, f in enumerate(fields))}) -> bool;
+  %else:
+    fn ${decoder}(payload: *const u8, len: u8${f", values: *mut {decoder}_Values" if fields else ""}) -> bool;
+  %endif
 %endfor
-];
+%for getter in extern_getters.values():
+    fn ${getter["symbol"]}(val: *mut ${getter["rust_type"]}${', node_id: u8' if getter["duplicate"] else ''}) -> c_int;
+%endfor
+}
+
+%for decoder, fields in frame_decoders.items():
+  %if fields:
+#[repr(C)]
+#[derive(Default)]
+struct ${decoder}_Values {
+    %for i, field in enumerate(fields):
+    field${i}: ${field["raw_type"]},
+    %endfor
+}
+  %endif
 %endfor
 
-static YAMCAN_FORWARD_ROUTES: &[ForwardRoute<Bus>] = &[
-%for route in forward_routes:
-    ForwardRoute {
-        source_bus: Bus::${route["source_variant"]},
-        dest_bus: Bus::${route["dest_variant"]},
-        policy: ForwardPolicy::${"All" if route["policy"] == "all" else "Bridged"},
-        forwarded_messages: ${sanitize_ident(route["source_bus"] + "_" + route["dest_bus"] + "_forwarded_messages").upper()},
-    },
-%endfor
-];
 
-pub mod rx_store {
-    use crate::yamcan::CanFrame;
-
-    unsafe extern "C" {
-        fn CANRX_storeFrame(rx: *const CanFrame);
+%for bus, messages in bus_messages.items():
+  %for message in messages:
+    %for signal in message["signals"]:
+impl ${signal["struct_ident"]} {
+    pub fn from_store() -> Self {
+        let mut raw = Default::default();
+        unsafe { ${signal["getter"]}(&mut raw${', ' + str(signal["node_id"]) + 'u8' if signal["node_id"] is not None else ''}); }
+        Self(${signal["enum_type"] + "::from_raw(raw)" if signal["enum_type"] else "raw"})
     }
+}
+    %endfor
 
-    /// Submit this frame to the configured embedded RX store and its stream validation.
-    ///
-    /// # Safety
-    /// The caller must serialize access to the selected store as required by YamcanConfig.
-    pub unsafe fn store(frame: &CanFrame) {
-        unsafe { CANRX_storeFrame(frame); }
+impl TryFrom${"<"}&RxFrame> for ${message["struct_ident"]} {
+    type Error = FrameDecodeError;
+
+    fn try_from(message: &RxFrame) -> Result<Self, Self::Error> {
+        if message.remote || message.error || message.bus != Bus::${rust_pascal(bus)} || message.arbitration_id != Self::ID {
+            return Err(FrameDecodeError::MessageType);
+        }
+        if message.dlc < Self::LEN || message.dlc > 8 {
+            return Err(FrameDecodeError::Length);
+        }
+        %if message["signals"]:
+        let mut values = ${message["decoder"]}_Values::default();
+        %endif
+        // The C codec reads at most eight bytes and writes only this frame's fields.
+<%
+    fields = message["signals"]
+    output_args = "".join(f", &mut values.field{i}" for i in range(len(fields))) if any(f["enum_type"] for f in fields) else (", &mut values" if fields else "")
+%>\
+        if !unsafe { ${message["decoder"]}(message.data.as_ptr(), message.dlc${output_args}) } {
+            return Err(FrameDecodeError::Checksum);
+        }
+        Ok(Self {
+            %for i, signal in enumerate(message["signals"]):
+            ${signal["method_name"]}: ${signal["enum_type"] + "::from_raw(values.field" + str(i) + ")" if signal["enum_type"] else "values.field" + str(i)},
+            %endfor
+        })
+    }
+}
+  %endfor
+%endfor
+
+impl From<RxFrame> for RxMessage {
+    fn from(frame: RxFrame) -> Self {
+        match (frame.bus, frame.arbitration_id) {
+%for bus, messages in bus_messages.items():
+  %for msg in messages:
+            (Bus::${rust_pascal(bus)}, ${msg["struct_ident"]}::ID) =>
+                match ${msg["struct_ident"]}::try_from(&frame) {
+                    Ok(values) => Self::${msg["struct_ident"]}(values, frame),
+                    Err(_) => Self::Unhandled(frame),
+                },
+  %endfor
+%endfor
+            _ => Self::Unhandled(frame),
+        }
     }
 }
 
-%for bus in bus_order:
-const FORWARD_ROUTES_${sanitize_ident(bus).upper()}: &[ForwardRoute<Bus>] = &[
-%for route in [route for route in forward_routes if route["source_bus"] == bus]:
-    ForwardRoute {
-        source_bus: Bus::${route["source_variant"]},
-        dest_bus: Bus::${route["dest_variant"]},
-        policy: ForwardPolicy::${"All" if route["policy"] == "all" else "Bridged"},
-        forwarded_messages: ${sanitize_ident(route["source_bus"] + "_" + route["dest_bus"] + "_forwarded_messages").upper()},
-    },
-%endfor
-];
-%endfor
+fn raw_signal_value(desc: &TxSignalDescriptor, data: [u8; 8]) -> u64 {
+    (u64::from_le_bytes(data) >> desc.start_bit) & raw_mask(desc.bit_width)
+}
 
-pub fn forward_routes_from_bus(bus: Bus) -> &'static [ForwardRoute<Bus>] {
-    match bus {
-%for bus in bus_order:
-        Bus::${rust_pascal(bus)} => FORWARD_ROUTES_${sanitize_ident(bus).upper()},
-%endfor
+fn decode_signal_value(desc: &TxSignalDescriptor, data: [u8; 8]) -> f64 {
+    let raw = raw_signal_value(desc, data);
+    if desc.signed && desc.bit_width > 0 {
+        let sign_bit = 1u64 << (desc.bit_width - 1);
+        let signed = if (raw & sign_bit) != 0 {
+            (raw | !raw_mask(desc.bit_width)) as i64
+        } else {
+            raw as i64
+        };
+        signed as f64 * desc.scale + desc.offset
+    } else {
+        raw as f64 * desc.scale + desc.offset
     }
 }
 
-pub fn forward_route_for_bus(bus: Bus) -> Option< &'static ForwardRoute<Bus>> {
-    forward_routes_from_bus(bus).first()
-}
-
-pub fn forward_route_for_pair(source_bus: Bus, dest_bus: Bus) -> Option< &'static ForwardRoute<Bus>> {
-    YAMCAN_FORWARD_ROUTES
+pub fn decode_transmitted_signal(
+    bus: Bus,
+    message_id: u32,
+    data: [u8; 8],
+    signal_name: &str,
+) -> Option<f64> {
+    let desc = Network::tx_signal_descriptors()
         .iter()
-        .find(|route| route.source_bus == source_bus && route.dest_bus == dest_bus)
+        .find(|desc| desc.bus == bus && desc.message_id == message_id && desc.signal_name == signal_name)?;
+    Some(decode_signal_value(desc, data))
 }
