@@ -189,6 +189,7 @@ add_platform_sil_bundle_targets(
         "//components/shared/code:libs/lib_simpleFilter.c",
         "//components/shared/code/RTOS:Module.c",
         "//embedded/libs:isotp-src[isotp.c]",
+        "//components/shared/code:app/CAN/uds_can.c",
         "//embedded/libs/uds:lib_udsServer.c",
         "//embedded/libs:libcrc.c",
         "src/cooling.c",
@@ -250,6 +251,7 @@ cxx_library(
     ],
     srcs = [
         "//embedded/libs:isotp-src[isotp.c]",
+        "//components/shared/code:app/CAN/uds_can.c",
         "//embedded/libs/uds:lib_udsServer.c",
     ],
     header_namespace = "",
@@ -257,6 +259,8 @@ cxx_library(
         "lib_uds.h": "//embedded/libs/uds:lib_uds.h",
     },
     deps = [
+        ":hal-f105",
+        ":CMSIS-hal-f105",
         ":network",
         ":build-headers",
         "//components/shared/code:headers",

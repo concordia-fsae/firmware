@@ -71,7 +71,7 @@ CANRX_MESSAGE_health_E CANRX_${bus.upper()}_get_${signal.message_ref.rx_name(nam
 %endfor
 
 // Store an incoming frame using its received DLC.
-void CANRX_storeFrame(uint8_t bus, uint32_t id, uint8_t len, const CAN_data_T *m);
+void CANRX_storeFrame(const CAN_frame_S *message);
 
 /******************************************************************************
  *                       I N L I N E  A C C E S S O R S

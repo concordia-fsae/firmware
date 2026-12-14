@@ -48,6 +48,7 @@ class CanPacket(ctypes.Structure):
         ("id", ctypes.c_uint32),
         ("len", ctypes.c_uint8),
         ("data", ctypes.c_uint8 * 8),
+        ("rtr", ctypes.c_bool),
     ]
 
     @classmethod

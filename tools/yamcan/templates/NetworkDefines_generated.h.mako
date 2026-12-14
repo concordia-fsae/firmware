@@ -81,10 +81,7 @@ static const CAN_busConfig_T CAN_busConfig[CAN_BUS_COUNT] = {
 // Transmission ID's
     %for msg in node.messages.values():
       %if bus in msg.source_buses:
-<%
-  msg_name = msg.name if not msg.node_ref.duplicateNode else msg.node_ref.name.upper() + '_' + msg.name.split('_')[1]
-%>\
-#define CAN_${bus.upper()}_${msg_name}_ID ${hex(msg.id)}U
+#define CAN_${bus.upper()}_${msg.tx_id_name()}_ID ${hex(msg.id)}U
 #define CAN_${bus.upper()}_${msg.name}_CRC ${hex(msg.crc)}U
       %endif
     %endfor

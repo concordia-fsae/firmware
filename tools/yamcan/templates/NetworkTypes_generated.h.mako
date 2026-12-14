@@ -1,7 +1,7 @@
 <%! from classes.Can import DiscreteValues %>
 /*
  * NetworkTypes_generated.h
- * Network message value structs, signal enums, and fault bit positions.
+ * Network message values, signal enums, and fault bit positions.
  */
 
 #pragma once
@@ -63,6 +63,7 @@ typedef enum
   %endfor
 } CAN_${name}_E;
 %endfor
+
 %for node in nodes:
   %for msg in node.messages.values():
 <% fields = msg.get_non_val_sigs() %>\

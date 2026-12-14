@@ -58,6 +58,7 @@ rust_library(
     edition = "2024",
     deps = [
         ":yamcan-carputer-veh-rust",
+        "//tools/yamcan:socketcan",
         "//third_party:bytes",
         "//third_party:chrono",
         "//third_party:clap",
