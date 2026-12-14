@@ -478,6 +478,12 @@ class CanSignal(CanObject):
             self.continuous == Continuous.continuous,
         )
 
+    @property
+    def c_type(self):
+        if self.discrete_values:
+            return f"CAN_{self.discrete_values.name}_E"
+        return self.datatype.value
+
     def get_name_nodeless(self):
         return "_".join(self.name.split("_")[1:])
 
@@ -486,6 +492,16 @@ class CanMessage(CanObject):
     """CAN Message Class"""
 
     DISC = DiscreteValues()
+
+    def tx_id_name(self):
+        # A forwarding node can transmit frames from several duplicate senders.
+        return self.name if self.from_bridge else self.rx_name()
+
+    def rx_name(self, name=None):
+        name = self.name if name is None else name
+        if self.node_ref.duplicateNode:
+            return self.node_ref.name.upper() + "_" + name.split("_", 1)[1]
+        return name
 
     def __init__(self, node: "CanNode", name: str, msg_def: dict):
         self.name = name
@@ -696,9 +712,9 @@ class CanNode(CanObject):
         self.on_buses: List[str] = []
         self.received_msgs: Dict[str, CanMessage] = {}
         self.received_sigs: Dict[str, CanSignal] = {}
+        self.rx_fields_by_source: Dict[Tuple[str, str], Set[str]] = {}
         self.forwarding_routes: List[dict] = []
         self.bridged_rx_messages: Set[Tuple[str, str]] = set()
-        self.injected_tx_messages: Set[Tuple[str, str]] = set()
 
         self.is_valid = True
 
@@ -719,6 +735,80 @@ class CanNode(CanObject):
             self.is_valid = False
         else:
             self.signals.update(message.signal_objs)
+
+    def rx_sources(self, bus, signal):
+        return [
+            msg
+            for msg in self.received_msgs.values()
+            if signal in self.rx_fields_by_source.get((bus, msg.name), ())
+        ]
+
+    def rx_signals(self, bus):
+        for name, signal in self.received_sigs.items():
+            sender = signal.message_ref.node_ref
+            if sender.duplicateNode and sender.offset:
+                continue
+            sources = self.rx_sources(bus, name)
+            if sources:
+                if signal.message_ref not in sources:
+                    signal = sources[0].signal_objs[name]
+                yield name, signal, sources
+
+    def rx_messages(self, bus):
+        return (
+            msg
+            for msg in self.received_msgs.values()
+            if (bus, msg.name) in self.rx_fields_by_source
+        )
+
+    def rx_value_fields(self, bus, msg):
+        return [
+            msg.signal_objs[name]
+            for name in msg.signals
+            if name in self.rx_fields_by_source[bus, msg.name]
+        ]
+
+    def rx_single_source_fields(self, bus, msg):
+        # Validators can change on rejected frames. A multi-source signal is
+        # owned by its latest writer. Their signal getters use separate slots.
+        return [
+            field
+            for name, field in msg.signal_objs.items()
+            if name in self.rx_fields_by_source[bus, msg.name]
+            and field not in (msg.counter_sig, msg.checksum_sig)
+            and len(self.rx_sources(bus, name)) == 1
+        ]
+
+    def rx_value_layouts(self, bus):
+        """Return decoded value layouts and the type used by each received message."""
+        layouts = {}
+        by_shape = {}
+        value_types = {}
+
+        def members(msg, fields):
+            return tuple((field.c_type, msg.rx_name(field.name)) for field in fields)
+
+        for msg in self.rx_messages(bus):
+            fields = members(msg, self.rx_value_fields(bus, msg))
+            if fields:
+                key = (msg.rx_name(), fields)
+                if key not in by_shape:
+                    name = msg.rx_name() + "_values_S"
+                    if name in layouts:
+                        name = msg.name + "_values_S"
+                    by_shape[key] = name
+                    layouts[name] = fields
+                value_types[msg.name] = by_shape[key]
+
+        return layouts, value_types
+
+    def rx_has_raw_frame(self, bus, msg):
+        return msg.fault_message or (bus, msg.name) in self.bridged_rx_messages
+
+    def rx_decoder_name(self, bus, msg, field):
+        if len(self.rx_sources(bus, field.name)) > 1:
+            return msg.rx_name() + "_" + field.get_name_nodeless()
+        return msg.rx_name(field.name)
 
     def messages_by_cycle_time(self) -> Dict[int, List[CanMessage]]:
         ret = {}

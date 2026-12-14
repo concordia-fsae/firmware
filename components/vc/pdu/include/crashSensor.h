@@ -12,7 +12,7 @@
 #include "app_vehicleState.h"
 #include "lib_nvm.h"
 #include "LIB_Types.h"
-#include "Yamcan.h"
+#include "YamcanNetwork.h"
 
 /******************************************************************************
  *                             T Y P E D E F S

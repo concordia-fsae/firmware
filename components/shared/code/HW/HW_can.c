@@ -281,13 +281,13 @@ void HW_CAN_RxMsgPending_ISR(CAN_bus_E bus, CAN_RxFifo_E fifoId)
 #endif // FEATURE_CANRX_SWI == FEATURE_DISABLED
 
 #if FEATURE_CANRX_SWI == FEATURE_DISABLED
-    if (CAN_BUS_VEH)
+    if (HAL_CAN_GetRxMessage(&hcan[bus], fifoId, &header, data.u8) == HAL_OK)
     {
-        HAL_CAN_GetRxMessage(&hcan[bus], fifoId, &header, (uint8_t*)&data);
-        CANRX_VEH_unpackMessage(header.StdId, &data);
+        uint32_t id = (header.IDE == CAN_ID_EXT) ? header.ExtId : header.StdId;
+        CANRX_storeFrame(bus, id, (uint8_t)header.DLC, &data);
 
 # if APP_UDS
-        if (header.StdId == UDS_REQUEST_ID)
+        if (id == UDS_REQUEST_ID)
         {
             // FIXME: there needs to be a queue here for received UDS messages
             // which will then be processed in the periodic.

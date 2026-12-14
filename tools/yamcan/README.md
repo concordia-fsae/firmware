@@ -69,3 +69,75 @@ Yamcan is reusable within the repository's build graph: it owns network
 definition parsing, validation, and generation. Firmware drivers, Rig
 scheduling, simulation bindings, and model behavior belong to their respective
 layers and consume Yamcan's outputs.
+
+## Transmitting messages
+
+A generated `CAN_<sender>_<message>_S` in `YamcanNetwork.h` contains the
+application fields of a message and is shared across its transmitting buses. Its `CANTX_<bus>_encode_<message>` function writes a
+complete payload and calculates the configured checksum. Supply the rolling
+counter for messages that define one. Rust exposes the same encoder through
+the generated `tx` module. Its `encode` method returns a SocketCAN data
+frame with the wire ID, extended-ID flag when applicable, DLC and bytes.
+
+## Embedded RX decode modes
+
+CAN RX dispatches each frame by bus and message ID to the generated unpacker.
+The unpacker checks any configured counter and checksum before updating the
+accepted message and its timestamp. Each duplicate sender has its own entry.
+
+Set `YAMCAN_RX_DECODE_MODE` in the target’s `YamcanConfig.h`. Codegen emits both modes.
+Embedded nodes select lazy and drive-stack selects eager.
+
+| Mode | When decoding happens | Tradeoff |
+| --- | --- | --- |
+| `YAMCAN_RX_DECODE_EAGER` | The unpacker decodes subscribed fields when it accepts a frame. | Repeated reads are cheap. Storing a few small decoded fields can use less RAM than retaining the full payload. |
+| `YAMCAN_RX_DECODE_LAZY` | The unpacker retains the payload and getters decode fields on demand. | Reception does less work. A packed payload can use less RAM than its decoded fields, but each read repeats the conversion. |
+
+In both modes, counter and checksum getters expose the last attempted value,
+and signals shared by multiple messages retain the latest accepted writer’s value.
+
+## Message getters and typed decode macros
+
+Include `YamcanRxStore.h` for retained data, or `YamcanRx.h` for both store access and frame unpacking. Use `CANRX_get_signal(bus, signal, &value)` for one
+field and `CANRX_get_message(bus, message, &values)` for several fields from
+the same frame. The typed message contains the application fields subscribed
+by this controller. For duplicate senders, pass the sender index as the last
+argument.
+
+```c
+CANRX_VEH_BMSW_criticalData_values_S worker;
+if (CANRX_get_messageDuplicate(VEH, BMSW_criticalData, &worker, worker_id) == CANRX_MESSAGE_VALID)
+{
+    // worker.BMSW_voltageMin and worker.BMSW_voltageMax come from the same frame.
+}
+```
+
+A message getter snapshots data and health in one critical section. Eager
+copies the typed struct. Lazy copies the payload and decodes the subscribed
+fields afterward. A lazy single-signal getter copies only the bytes spanning
+that field. An eager single-signal getter uses an atomic load for a naturally
+aligned, lock-free scalar and checks freshness separately. Other eager scalar
+reads use a critical section.
+
+For individual frames, include `YamcanUnpack.h`. `CANRX_<bus>_identify(id)` returns the subscribed
+message kind. The per-message `unpack` functions accept a complete payload.
+Use `decodeFrame` to check the DLC and checksum before unpacking the bytes
+into a caller-owned `*_values_S` containing the receiver’s subscribed fields.
+Message getters write the last accepted `*_values_S`, including its validation
+fields, and return message health. Include `YamcanRx.h` to use the store getters.
+
+`CANRX_storeFrame(bus, id, len, &data)` updates
+the embedded store, including counter history and freshness. Both paths accept
+classic CAN payloads with at least the defined message length and use the same
+field conversions and checksum calculation.
+
+Rust applications can call `identify(frame)?.decode()` or use the generated
+message type’s `try_from(frame)`. Each returned value belongs to that frame.
+Known frames with invalid length or checksum return a decode error. Counter
+continuity is a stream property checked by the embedded store. Call
+`rx_store::store(&identified)` under the application's store synchronization
+when later reads through embedded signal getters are required.
+
+Private typed decode macros take a byte array and bit position, extract each
+field in wire byte order, sign-extend signed fields, and apply scale and
+offset to produce the signal’s C type.

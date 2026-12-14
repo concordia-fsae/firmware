@@ -24,6 +24,36 @@ export_file(
     visibility = ["PUBLIC"],
 )
 
+export_file(
+    name = "YamcanNetwork.h",
+    src = "srcs/c/YamcanNetwork.h",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
+    name = "YamcanUnpack.h",
+    src = "srcs/c/YamcanUnpack.h",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
+    name = "YamcanRxStore.h",
+    src = "srcs/c/YamcanRxStore.h",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
+    name = "YamcanRx.h",
+    src = "srcs/c/YamcanRx.h",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
+    name = "YamcanTx.h",
+    src = "srcs/c/YamcanTx.h",
+    visibility = ["PUBLIC"],
+)
+
 filegroup(
     name = "rust-runtime-srcs",
     srcs = [

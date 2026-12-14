@@ -213,7 +213,6 @@ add_platform_sil_bundle_targets(
         "src/apps.c",
         "src/bppc.c",
         "src/brakePressure.c",
-        "src/CANIO_componentSpecific.c",
         "src/cockpitLights.c",
         "src/lib_nvm_componentSpecific.c",
         "src/Module_componentSpecific.c",

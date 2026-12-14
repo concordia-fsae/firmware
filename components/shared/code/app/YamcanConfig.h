@@ -5,10 +5,17 @@
 
 #pragma once
 
-#include "CANIO_componentSpecific.h"
+#include "rtos.h"
+#include "YamcanTypes.h"
+
+// Select when application signals are decoded.
+#define YAMCAN_RX_DECODE_MODE              YAMCAN_RX_DECODE_LAZY
+
+#define YAMCAN_PREEMPT_DISABLE()           RTOS_enterCritical()
+#define YAMCAN_PREEMPT_ENABLE(previous)    RTOS_exitCritical(previous)
 
 #ifndef YAMCAN_TIME_BASE_NS
-# define YAMCAN_TIME_BASE_NS    0
+# define YAMCAN_TIME_BASE_NS               0
 #endif
 
 #ifndef YAMCAN_GET_TIME_RAW

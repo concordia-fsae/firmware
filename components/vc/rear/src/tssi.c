@@ -83,20 +83,15 @@ static void tssi_init(void)
 
 static void tssi_periodic_10Hz(void)
 {
-    CAN_digitalStatus_E bmsStatus     = CAN_DIGITALSTATUS_SNA;
-    CAN_digitalStatus_E imdStatus     = CAN_DIGITALSTATUS_SNA;
-    CAN_digitalStatus_E reset_sig     = CAN_DIGITALSTATUS_SNA;
-
-    const bool          reset_valid   = (CANRX_get_signal(VEH, BMSB_bmsIMDReset, &reset_sig) == CANRX_MESSAGE_VALID);
-    const bool          imd_valid     = (CANRX_get_signal(VEH, BMSB_imdStatusMem, &imdStatus) == CANRX_MESSAGE_VALID);
-    const bool          bms_valid     = (CANRX_get_signal(VEH, BMSB_bmsStatusMem, &bmsStatus) == CANRX_MESSAGE_VALID);
-    const bool          bms_uds_valid = CANRX_validate(VEH, UDSCLIENT_bmsbUdsRequest) == CANRX_MESSAGE_VALID;
+    CANRX_VEH_BMSB_ioStatus_values_S ioStatus;
+    const bool                       ioValid       = CANRX_get_message(VEH, BMSB_ioStatus, &ioStatus) == CANRX_MESSAGE_VALID;
+    const bool                       bms_uds_valid = CANRX_getHealth(VEH, UDSCLIENT_bmsbUdsRequest) == CANRX_MESSAGE_VALID;
 
     if (bms_uds_valid || (tssi_data.state == TSSI_INIT))
     {
         setGreen();
         tssi_data.state = TSSI_INIT;
-        if (reset_valid && (reset_sig == CAN_DIGITALSTATUS_ON))
+        if (ioValid && (ioStatus.BMSB_bmsIMDReset == CAN_DIGITALSTATUS_ON))
         {
             // This will delay the next run of the TSSI by 100ms, allowing enough time for the state of the
             // shutdown circuit to update and be re-transmitted over CAN
@@ -105,8 +100,8 @@ static void tssi_periodic_10Hz(void)
         return;
     }
 
-    if ((imd_valid == true) && (bms_valid == true) &&
-        (bmsStatus == CAN_DIGITALSTATUS_ON) && (imdStatus == CAN_DIGITALSTATUS_ON)
+    if (ioValid && (ioStatus.BMSB_bmsStatusMem == CAN_DIGITALSTATUS_ON) &&
+        (ioStatus.BMSB_imdStatusMem == CAN_DIGITALSTATUS_ON)
         )
     {
         drv_timer_stop(&tssi_data.timer);

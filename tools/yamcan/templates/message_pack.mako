@@ -19,8 +19,7 @@ static bool pack_${bus.upper()}_${msg.name}(CAN_data_T *message, const uint8_t c
   %elif msg.fault_message:
   (void)counter;
   *message = set_fault_message;
-  %else:
-    %if msg.injected_tx:
+  %elif msg.injected_tx:
     (void)counter;
     if (!CANTX_inject_${bus.upper()}_${msg.name}_state.pending)
     {
@@ -28,8 +27,7 @@ static bool pack_${bus.upper()}_${msg.name}(CAN_data_T *message, const uint8_t c
     }
     *message = CANTX_inject_${bus.upper()}_${msg.name}_state.raw;
     CANTX_inject_${bus.upper()}_${msg.name}_state.pending = false;
-    return true;
-    %endif
+  %else:
     if (transmit_${msg.name} == false)
     {
         return false;
@@ -70,10 +68,9 @@ const packTable_S ${bus.upper()}_packTable_${cycle_time}ms[] = {
 };
 </%def>
 
-<%def name="make_sigpack(bus, node, signal)">
+<%def name="make_sigpack(bus, signal)">
 <%
   bit_width = math.ceil(signal.native_representation.bit_width / 32) * 32
-  native_type = ""
 
   if signal.is_boolean():
     native_type = "bool"
@@ -101,7 +98,6 @@ __attribute__((always_inline)) static inline void set_${bus.upper()}_${signal.me
       span = idx_e - idx_s
       dtype = 8 + (8 * span)
       dtype = 32 if dtype == 24 else 64 if dtype > 32 else dtype
-      float_type = 32 if dtype <= 32 else 64
 
       # handle critical boundaries, overriding the above
       if sb < 32 and eb >= 32:
@@ -115,9 +111,6 @@ __attribute__((always_inline)) static inline void set_${bus.upper()}_${signal.me
       elif sb < 8 and eb >= 8:
         dtype = 16
         idx_s = 0
-      elif sb < 16 and eb >= 16:
-        dtype = 16
-        idx_s = 1
       elif sb < 40 and eb >= 40:
         dtype = 16
         idx_s = 2
@@ -202,3 +195,53 @@ __attribute__((always_inline)) static inline void set_${bus.upper()}_${signal.me
 #endif
 </%def>
 \
+
+<%def name="make_field_writer(bus, msg, signal)">
+<%
+    start = signal.start_bit
+    width = signal.native_representation.bit_width
+    word = next(n for n in (8, 16, 32, 64) if start // n == (start + width - 1) // n)
+    slot = "m->u64" if word == 64 else f"m->u{word}[{start // word}U]"
+    shift_type = "uint64_t" if word == 64 else "uint32_t"
+    rep = signal.native_representation
+    is_float = "float" in signal.datatype.value
+    def literal(x):
+        return f"{float(x)}f" if is_float else str(int(x))
+    # Keep intermediate signed scaled values representable until masked.
+    raw_type = ("int" if rep.signedness == Signedness.signed else "uint") + str(word) + "_t"
+%>\
+static inline __attribute__((always_inline)) void write_${bus.upper()}_${msg.name}_${signal.get_name_nodeless()}(CAN_data_T *m, ${signal.c_type} val)
+{
+  %if signal.is_boolean():
+    ${slot} |= (uint8_t)((val ? 1U : 0U) << ${start % 8}U);
+  %else:
+    %if signal.should_clamp_pack_input():
+      %if is_float or int(rep.range.min) != 0:
+    if (val < ${literal(rep.range.min)})
+    {
+        val = ${literal(rep.range.min)};
+    }
+      %endif
+    if (val > ${literal(rep.range.max)})
+    {
+        val = ${literal(rep.range.max)};
+    }
+    %endif
+    uint${word}_t bits = (uint${word}_t)(${raw_type})((val - ${literal(signal.offset)}) / ${literal(signal.scale)});
+    %if width < word:
+    bits &= ${hex((1 << width) - 1)}U;
+    %endif
+    %if rep.endianness.value == 0 and width > 8:
+<%
+    swap = next(n for n in (16, 32, 64) if width <= n)
+    padding = (8 - width % 8) % 8
+%>\
+    bits = __builtin_bswap${swap}((uint${swap}_t)bits)${f" >> {swap - width - padding}U" if swap > width + padding else ""};
+      %if padding:
+    bits = (bits & ${hex((1 << (width % 8)) - 1)}U) | ((bits & ~(uint${word}_t)0xffU) >> ${padding}U);
+      %endif
+    %endif
+    ${slot} |= (uint${word}_t)((${shift_type})bits << ${start % word}U);
+  %endif
+}
+</%def>

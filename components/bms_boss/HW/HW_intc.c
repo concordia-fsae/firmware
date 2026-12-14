@@ -9,7 +9,7 @@
 
 // Firmware Includes
 #include "HW_intc.h"
-#include "Yamcan.h"
+#include "YamcanNetwork.h"
 
 /******************************************************************************
  *                              E X T E R N S
@@ -145,7 +145,6 @@ void CAN1_RX1_IRQHandler(void)
     HAL_CAN_IRQHandler(&hcan[CAN_BUS_VEH]);
 }
 
-#if APP_VARIANT_ID == 1U
 void CAN2_SCE_IRQHandler(void)
 {
     HAL_CAN_IRQHandler(&hcan[CAN_BUS_PRIVBMS]);
@@ -165,4 +164,3 @@ void CAN2_RX1_IRQHandler(void)
 {
     HAL_CAN_IRQHandler(&hcan[CAN_BUS_PRIVBMS]);
 }
-#endif // if APP_VARIANT_ID == 1U

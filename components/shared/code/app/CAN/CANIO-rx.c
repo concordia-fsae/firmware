@@ -35,9 +35,11 @@ typedef struct
 {
 #if FEATURE_IS_ENABLED(FEATURE_CANRX_SWI)
     FLAG_create(fifoNotify[CAN_BUS_COUNT], CAN_RX_FIFO_COUNT);
+# if APP_UDS
     CAN_RxMessage_T udsBuffer[CANIO_UDS_BUFFER_LENGTH];
     uint8_t         bufferStartIndex;
     uint8_t         bufferEndIndex;
+# endif
 #endif // FEATURE_CANRX_SWI
 } canrx_S;
 
@@ -51,6 +53,7 @@ static canrx_S canrx;
  *                     P R I V A T E  F U N C T I O N S
  ******************************************************************************/
 
+#if FEATURE_IS_ENABLED(FEATURE_CANRX_SWI) && APP_UDS
 static void CANIO_rx_addMsgToBuffer(CAN_RxMessage_T* const msg)
 {
     canrx.udsBuffer[canrx.bufferEndIndex++] = *msg;
@@ -65,6 +68,7 @@ static bool CANIO_rx_isBufferEmpty(void)
 {
     return canrx.bufferEndIndex == canrx.bufferStartIndex;
 }
+#endif // if FEATURE_IS_ENABLED(FEATURE_CANRX_SWI) && APP_UDS
 
 #if FEATURE_IS_ENABLED(FEATURE_CANRX_SWI)
 static bool CANIO_rx_anyFifoNotify(void)
@@ -89,6 +93,7 @@ static bool CANIO_rx_anyFifoNotify(void)
  */
 static void CANIO_rx_1kHz_PRD(void)
 {
+#if FEATURE_IS_ENABLED(FEATURE_CANRX_SWI) && APP_UDS
     if (CANIO_rx_isBufferEmpty() == false)
     {
         const udsResult_E result = udsSrv_processMessage((uint8_t*)&canrx.udsBuffer[canrx.bufferStartIndex].data, (uint8_t)canrx.udsBuffer[canrx.bufferStartIndex].lengthBytes);
@@ -101,6 +106,7 @@ static void CANIO_rx_1kHz_PRD(void)
             }
         }
     }
+#endif // if FEATURE_IS_ENABLED(FEATURE_CANRX_SWI) && APP_UDS
 
 #if FEATURE_IS_ENABLED(FEATURE_CANRX_SWI)
     if (CANIO_rx_anyFifoNotify())
@@ -175,7 +181,7 @@ void CANRX_SWI(void)
                     else
 # endif // APP_UDS
                     {
-                        CANRX_unpackMessage(bus, msg.id, &msg.data);
+                        CANRX_storeFrame(bus, msg.id, msg.lengthBytes, &msg.data);
                     }
                 }
                 else

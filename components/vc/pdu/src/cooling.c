@@ -13,6 +13,7 @@
 #include "drv_vn9008.h"
 #include "HW_tim.h"
 #include "Module.h"
+#include "YamcanRx.h"
 
 /******************************************************************************
  *                              D E F I N E S
@@ -117,17 +118,17 @@ static void cooling10Hz_PRD(void)
         cooling.drivetrainCoolingLatched = motorTemp > COOLING_LATCH_START_THRESH;
     }
 
-    CAN_digitalStatus_E requestChangePump = CAN_DIGITALSTATUS_SNA;
-    CAN_digitalStatus_E requestChangeFan  = CAN_DIGITALSTATUS_SNA;
-    const bool          requestedPump     = (CANRX_get_signal(VEH, SWS_requestTestPump, &requestChangePump) == CANRX_MESSAGE_VALID) && (requestChangePump == CAN_DIGITALSTATUS_ON);
-    const bool          requestedFan      = (CANRX_get_signal(VEH, SWS_requestTestFan, &requestChangeFan) == CANRX_MESSAGE_VALID) && (requestChangeFan == CAN_DIGITALSTATUS_ON);
-    const bool          isHV              = app_vehicleState_getState() == VEHICLESTATE_ON_HV;
-    const bool          isRun             = app_vehicleState_getState() == VEHICLESTATE_TS_RUN;
+    CANRX_VEH_SWS_driverRequest_values_S requests;
+    const bool                           valid         = CANRX_get_message(VEH, SWS_driverRequest, &requests) == CANRX_MESSAGE_VALID;
+    const bool                           requestedPump = valid && (requests.SWS_requestTestPump == CAN_DIGITALSTATUS_ON);
+    const bool                           requestedFan  = valid && (requests.SWS_requestTestFan == CAN_DIGITALSTATUS_ON);
+    const bool                           isHV          = app_vehicleState_getState() == VEHICLESTATE_ON_HV;
+    const bool                           isRun         = app_vehicleState_getState() == VEHICLESTATE_TS_RUN;
 
-    const bool          faultPump         = (drv_vn9008_getState(DRV_VN9008_CHANNEL_PUMP) == DRV_HSD_STATE_OVERCURRENT) ||
-                                            (drv_vn9008_getState(DRV_VN9008_CHANNEL_PUMP) == DRV_HSD_STATE_OVERTEMP);
-    const bool          faultFan          = (drv_vn9008_getState(DRV_VN9008_CHANNEL_FAN) == DRV_HSD_STATE_OVERCURRENT) ||
-                                            (drv_vn9008_getState(DRV_VN9008_CHANNEL_FAN) == DRV_HSD_STATE_OVERTEMP);
+    const bool                           faultPump     = (drv_vn9008_getState(DRV_VN9008_CHANNEL_PUMP) == DRV_HSD_STATE_OVERCURRENT) ||
+                                                         (drv_vn9008_getState(DRV_VN9008_CHANNEL_PUMP) == DRV_HSD_STATE_OVERTEMP);
+    const bool                           faultFan      = (drv_vn9008_getState(DRV_VN9008_CHANNEL_FAN) == DRV_HSD_STATE_OVERCURRENT) ||
+                                                         (drv_vn9008_getState(DRV_VN9008_CHANNEL_FAN) == DRV_HSD_STATE_OVERTEMP);
 
     test.isTestPump    ^= (!test.wasRequestPump && requestedPump);
     test.isTestFan     ^= (!test.wasRequestFan && requestedFan);
