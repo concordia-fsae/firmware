@@ -258,7 +258,9 @@ async fn receive_dashboard_frames(iface: &str, state: &AppState) -> io::Result<(
     let yamcan = tokio::io::unix::AsyncFd::new(yamcan)?;
     loop {
         let message = yamcan
-            .async_io(tokio::io::Interest::READABLE, |yamcan| yamcan.recv())
+            .async_io(tokio::io::Interest::READABLE, |yamcan| {
+                yamcan.recv().map_err(io::Error::from)
+            })
             .await?;
         let timestamp = now_ms();
         let has_signal_subscribers = state.signal_events.receiver_count() > 0;

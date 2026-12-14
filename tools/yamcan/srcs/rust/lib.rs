@@ -1,6 +1,6 @@
 use std::collections::HashMap;
-use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::{fmt, io};
 
 pub mod forward;
 mod rust_decode_generated;
@@ -77,6 +77,63 @@ pub trait Backend: Send + Sync {
     fn send_frame(&self, frame: &MessageFrame) -> io::Result<()>;
 }
 
+#[derive(Debug)]
+pub enum RecvError {
+    Poll(io::Error),
+    Read { bus: Bus, error: io::Error },
+}
+
+impl fmt::Display for RecvError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Poll(error) => write!(f, "CAN receive poll failed: {error}"),
+            Self::Read { bus, error } => {
+                write!(f, "CAN receive on {} failed: {error}", bus.as_str())
+            }
+        }
+    }
+}
+
+impl std::error::Error for RecvError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Poll(error) | Self::Read { error, .. } => Some(error),
+        }
+    }
+}
+
+impl From<RecvError> for io::Error {
+    fn from(error: RecvError) -> Self {
+        match error {
+            RecvError::Poll(error) | RecvError::Read { error, .. } => error,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum SendError {
+    UnboundBus(Bus),
+    Write { bus: Bus, error: io::Error },
+}
+
+impl fmt::Display for SendError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnboundBus(bus) => write!(f, "unbound CAN bus {}", bus.as_str()),
+            Self::Write { bus, error } => write!(f, "CAN send on {} failed: {error}", bus.as_str()),
+        }
+    }
+}
+
+impl std::error::Error for SendError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::UnboundBus(_) => None,
+            Self::Write { error, .. } => Some(error),
+        }
+    }
+}
+
 pub struct Yamcan {
     nonblocking: bool,
     backends: HashMap<Bus, Box<dyn Backend>>,
@@ -130,13 +187,19 @@ impl Yamcan {
         Ok(self)
     }
 
-    /// Receive a typed message and retain the original frame for logging or forwarding.
-    pub fn recv(&self) -> io::Result<RxMessage> {
+    /// Receive a typed message and retain its source frame.
+    pub fn recv(&self) -> Result<RxMessage, RecvError> {
         loop {
-            let bus = self.wait_readable(self.nonblocking)?;
+            let bus = self
+                .wait_readable(self.nonblocking)
+                .map_err(RecvError::Poll)?;
             match self.backends[&bus].recv_frame() {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
-                result => return result.map(RxMessage::from),
+                result => {
+                    return result
+                        .map(RxMessage::from)
+                        .map_err(|error| RecvError::Read { bus, error });
+                }
             }
         }
     }
@@ -147,15 +210,12 @@ impl Yamcan {
     }
 
     /// Send an outgoing message on its destination bus.
-    pub fn send(&self, message: Message) -> io::Result<()> {
+    pub fn send(&self, message: Message) -> Result<(), SendError> {
         let bus = message.bus();
-        let backend = self.backends.get(&bus).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("unbound CAN bus {}", bus.as_str()),
-            )
-        })?;
-        backend.send_frame(message.frame())
+        let backend = self.backends.get(&bus).ok_or(SendError::UnboundBus(bus))?;
+        backend
+            .send_frame(message.frame())
+            .map_err(|error| SendError::Write { bus, error })
     }
 
     fn wait_readable(&self, nonblocking: bool) -> io::Result<Bus> {
