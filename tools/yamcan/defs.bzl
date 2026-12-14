@@ -36,9 +36,11 @@ def _codegen_outs(rust_wrapper: bool = False):
     outs["sources"] = _GENERATED_SOURCES
     if rust_wrapper:
         outs["lib.rs"] = ["generated/lib.rs"]
+        outs["store.rs"] = ["generated/store.rs"]
         outs["yamcan.rs"] = ["generated/yamcan.rs"]
         outs["rust_faults_generated.rs"] = ["generated/rust_faults_generated.rs"]
         outs["rust_model_generated.rs"] = ["generated/rust_model_generated.rs"]
+        outs["forward.rs"] = ["generated/forward.rs"]
         outs["rust_decode_generated.rs"] = ["generated/rust_decode_generated.rs"]
     return outs
 
@@ -53,7 +55,9 @@ def _codegen_cmd(node: str, rust_wrapper: bool = False):
         cmd += " --rust-codegen"
         cmd += (
             " && cp ${TOOLDIR}/srcs/rust/lib.rs ${OUT}/generated/lib.rs" +
-            " && cp ${TOOLDIR}/srcs/rust/yamcan.rs ${OUT}/generated/yamcan.rs"
+            " && cp ${TOOLDIR}/srcs/rust/yamcan.rs ${OUT}/generated/yamcan.rs" +
+            " && cp ${TOOLDIR}/srcs/rust/forward.rs ${OUT}/generated/forward.rs" +
+            " && cp ${TOOLDIR}/srcs/rust/store.rs ${OUT}/generated/store.rs"
         )
     return cmd
 
@@ -120,8 +124,10 @@ def generate_rust_library(
         srcs = [
             codegen_target + "[lib.rs]",
             codegen_target + "[yamcan.rs]",
+            codegen_target + "[store.rs]",
             codegen_target + "[rust_faults_generated.rs]",
             codegen_target + "[rust_model_generated.rs]",
+            codegen_target + "[forward.rs]",
             codegen_target + "[rust_decode_generated.rs]",
         ],
         edition = "2024",

@@ -88,8 +88,10 @@ filegroup(
     name = "rust-runtime-srcs",
     srcs = [
         "srcs/rust/frame.rs",
+        "srcs/rust/forward.rs",
         "srcs/rust/lib.rs",
         "srcs/rust/socketcan.rs",
+        "srcs/rust/store.rs",
         "srcs/rust/yamcan.rs",
     ],
     visibility = ["PUBLIC"],
