@@ -167,3 +167,11 @@ pub enum FrameDecodeError {
     Length,
     Checksum,
 }
+
+pub(super) fn raw_mask(width: u8) -> u64 {
+    if width >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << width) - 1
+    }
+}

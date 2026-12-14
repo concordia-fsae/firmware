@@ -41,8 +41,11 @@ def _codegen_outs(rust_wrapper: bool = False):
         outs["yamcan.rs"] = ["generated/yamcan.rs"]
         outs["rust_faults_generated.rs"] = ["generated/rust_faults_generated.rs"]
         outs["rust_model_generated.rs"] = ["generated/rust_model_generated.rs"]
-        outs["forward.rs"] = ["generated/forward.rs"]
+        outs["rust_descriptors_generated.rs"] = ["generated/rust_descriptors_generated.rs"]
+        outs["rust_routes_generated.rs"] = ["generated/rust_routes_generated.rs"]
         outs["rust_decode_generated.rs"] = ["generated/rust_decode_generated.rs"]
+        outs["rust_encode_generated.rs"] = ["generated/rust_encode_generated.rs"]
+        outs["forward.rs"] = ["generated/forward.rs"]
     return outs
 
 def _codegen_cmd(node: str, rust_wrapper: bool = False):
@@ -130,8 +133,11 @@ def generate_rust_library(
             codegen_target + "[store.rs]",
             codegen_target + "[rust_faults_generated.rs]",
             codegen_target + "[rust_model_generated.rs]",
-            codegen_target + "[forward.rs]",
+            codegen_target + "[rust_descriptors_generated.rs]",
+            codegen_target + "[rust_routes_generated.rs]",
             codegen_target + "[rust_decode_generated.rs]",
+            codegen_target + "[rust_encode_generated.rs]",
+            codegen_target + "[forward.rs]",
         ],
         edition = "2024",
         deps = [c_dep, "//tools/yamcan:frame", "//third_party:libc"] + (deps if deps else []),

@@ -3,7 +3,7 @@ use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::{fmt, io};
 
 pub mod forward;
-mod rust_decode_generated;
+mod rust_routes_generated;
 pub mod rust_faults_generated;
 pub mod rust_model_generated;
 mod socketcan;

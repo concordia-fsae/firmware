@@ -1,6 +1,6 @@
 use crate::NetworkBus;
 
-pub use crate::rust_decode_generated::{
+pub use crate::rust_routes_generated::{
     forward_route_for_bus, forward_route_for_pair, forward_routes_from_bus,
 };
 
