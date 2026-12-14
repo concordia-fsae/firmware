@@ -56,7 +56,6 @@ rust_library(
         "//third_party:clap",
         "//third_party:env_logger",
         "//third_party:futures",
-        "//third_party:libc",
         "//third_party:log",
         "//third_party:minijinja",
         "//third_party:reqwest",
