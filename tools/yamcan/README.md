@@ -80,22 +80,23 @@ send the result directly with `HW_CAN_sendMsg(&frame)` or queue a configured inj
 does not match the configured bus, ID, DLC, and data-frame format.
 
 In Rust, `tx::<Message>::encode` calls the same encoder and returns a
-`CanFrame`. All generated nodes share this type. Link `//tools/yamcan:socketcan` and pass the frame to
-`yamcan_socketcan::send_can_frame(&fd, &frame)` to send on an open CAN socket.
-Configure each logical bus with an interface name and socket mode, then pass the bindings to `Yamcan::socketcan`.
+`CanFrame`. All generated nodes share this type. To send directly,
+open a backend with `YamcanSocketcan::open(bus, &binding)` from the `Backend` trait and call `socketcan.send(&frame)`.
+Configure each logical bus with an interface name and socket mode, and open the bindings with the SocketCAN backend.
 
 ```rust
-use yamcan::{Bus, SocketBinding, SocketBindings, SocketMode, Yamcan};
+use yamcan::{Bus, SocketBinding, SocketBindings, SocketMode, Yamcan, YamcanSocketcan};
 
 let bindings = SocketBindings::from([
     (Bus::Veh, SocketBinding::new("can0")),
     (Bus::VcanVeh, SocketBinding::new("vcan0").with_mode(SocketMode::TransmitOnly)),
 ]);
-let receiver = Yamcan::socketcan(&bindings)?;
+let backends = YamcanSocketcan::open_bindings(&bindings)?;
+let receiver = backends.into_iter().try_fold(Yamcan::new()?, Yamcan::add_backend)?;
 let message: yamcan::RxMessage = receiver.recv()?;
 ```
 
-Yamcan polls every receive interface. Match the returned enum to access typed values.
+Each backend serves one logical bus. A Yamcan instance can hold different backend types. It polls the receive backends and forwards through the destination bus backend. Match the returned enum to access typed values.
 Each message owns its original wire frame, including the logical bus and receive timestamp.
 Use `bus()`, `arbitration_id()`, `raw_id()`, and `timestamp()` for logging.
 `is_extended()`, `is_remote()`, and `is_error()` expose the frame flags.

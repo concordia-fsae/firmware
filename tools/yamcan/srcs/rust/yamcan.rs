@@ -14,6 +14,47 @@ pub use yamcan_frame::CanFrame;
 
 pub type RxFrame = yamcan_frame::RxFrame<Bus>;
 
+/// An outgoing message and its destination bus.
+#[derive(Clone, Debug)]
+pub struct Message {
+    bus: Bus,
+    frame: MessageFrame,
+}
+
+/// The frame to send on the transport selected by the message's destination.
+#[derive(Clone, Debug)]
+pub enum MessageFrame {
+    Encoded(CanFrame),
+    Received(RxFrame),
+}
+
+impl Message {
+    /// Wrap an encoded frame for the selected bus.
+    pub fn from_encoded(bus: Bus, mut frame: CanFrame) -> Self {
+        frame.bus = bus as u8;
+        Self {
+            bus,
+            frame: MessageFrame::Encoded(frame),
+        }
+    }
+
+    /// Resend a received frame to the selected bus with its original bytes and flags.
+    pub fn from_received(bus: Bus, frame: &RxFrame) -> Self {
+        Self {
+            bus,
+            frame: MessageFrame::Received(frame.clone()),
+        }
+    }
+
+    pub fn bus(&self) -> Bus {
+        self.bus
+    }
+
+    pub fn frame(&self) -> &MessageFrame {
+        &self.frame
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum SignalMeasurement {
     F64(SignalId, f64),

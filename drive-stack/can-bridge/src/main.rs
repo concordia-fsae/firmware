@@ -5,8 +5,8 @@ use clap::Parser;
 
 use can_bridge::{EventProcessor, Filter, Filters, LogOptions, LogOutputs};
 use yamcan_generated::{
-    Bus, Network, NetworkBus, ReceiveFilter, SocketBinding, SocketBindings, SocketMode, Yamcan,
-    forward_route_for_pair, forward_routes_from_bus,
+    Bus, Message, Network, NetworkBus, ReceiveFilter, SocketBinding, SocketBindings, SocketMode,
+    Yamcan, YamcanSocketcan, forward_route_for_pair, forward_routes_from_bus,
 };
 
 #[derive(Parser, Debug)]
@@ -111,8 +111,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let mut processor = EventProcessor::new(filters, outputs);
+    let open_yamcan = || -> std::io::Result<Yamcan> {
+        let backends = YamcanSocketcan::open_bindings(&bindings)?;
+        backends
+            .into_iter()
+            .try_fold(Yamcan::new()?, Yamcan::add_backend)
+    };
     loop {
-        let yamcan = match Yamcan::socketcan(&bindings) {
+        let yamcan = match open_yamcan() {
             Ok(yamcan) => yamcan,
             Err(error) => {
                 eprintln!("[bridge] {error}");
@@ -134,7 +140,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             {
                 let id = event.arbitration_id();
                 if route.forwards_id(id) {
-                    if let Err(error) = yamcan.forward(route.dest_bus, event.frame()) {
+                    if let Err(error) =
+                        yamcan.send(Message::from_received(route.dest_bus, event.frame()))
+                    {
                         let message_name = route
                             .forwarded_message_for_id(id)
                             .map(|message| message.name)
@@ -149,7 +157,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
-            processor.handle_event(bindings[&event.bus()].iface.as_str(), event);
+            processor.handle_event(bindings[&event.bus()].iface(), event);
             processor.tick();
         }
         thread::sleep(Duration::from_secs(1));

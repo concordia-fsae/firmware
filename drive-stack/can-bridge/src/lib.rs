@@ -13,8 +13,6 @@ pub use records::{JsonRecord, LineProtocolRecord, LogRecord, TerminalRecord};
 
 pub use log_backends::{LogOptions, LogOutputs};
 
-pub use yamcan_socketcan::{open_socket as open_socketcan, send_can_frame};
-
 pub struct EventProcessor {
     filters: Filters,
     bandwidth_bits: HashMap<Bus, (String, u64)>,
