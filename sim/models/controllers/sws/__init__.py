@@ -1,7 +1,9 @@
 from enum import Enum
 
+from rig import load_generated_enums, load_generated_module
+from sim.bindings.firmware.can.can import CanNetworkMetadata
+from sim.bindings.firmware.runtime import FirmwareNodeRig
 from sim.bindings.firmware.timer import TimerInterface
-from rig import extend_model_class, load_generated_enums, load_generated_module
 
 from .simple import SwsSimpleModel
 
@@ -75,10 +77,10 @@ def _load_generated() -> None:
     if "SwsModel" in globals():
         return
 
-    model = load_generated_module(
+    metadata = load_generated_module(
         "SWS_MODEL_PY",
         "//sim/models/controllers/sws:sws-py",
-        "sws_generated_model",
+        "sws_generated_metadata",
     )
     enums = _load_generated_enums()
 
@@ -90,7 +92,11 @@ def _load_generated() -> None:
     globals()["TimerChannel"] = enums.TimerChannel
     globals()["TimerPort"] = enums.TimerPort
 
-    class SwsModel(extend_model_class(model.SwsModel)):
+    class SwsModel(FirmwareNodeRig):
+        buck_target = "//sim/models/controllers/sws:sil-so"
+        env_var = "SWS_SIM_LIB"
+        symbol_prefix = "sws_sim"
+        _can_metadata = CanNetworkMetadata.from_module(metadata)
         timer = TimerInterface(enums.TimerPort, enums.TimerChannel)
 
         def __init__(self, *args, **kwargs):

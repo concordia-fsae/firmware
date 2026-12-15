@@ -238,9 +238,7 @@ def rig_python_enums(
         deps: list[str] = [],
         headers: dict[str, str] = {},
         c_enums: list[str] = [],
-        c_enums_auto: bool = False,
-        rust_sources: list[str] = [],
-        rust_enums: list[str] = [],
+        yamcan_enums: str | None = None,
         clang_flags: list[str] = [],
         visibility: list[str] | None = None):
     context_name = name + "-c-context"
@@ -269,41 +267,10 @@ def rig_python_enums(
               "uv run --frozen --project $PROJECT python $(location //tools/rig:gen-python-enums) " +
               "--c-wrapper $WRAPPER " +
               " ".join(["--c-enum '{}'".format(item) for item in c_enums]) +
-              (" --c-enums-auto-prefix CAN_ --c-enums-auto-suffix _E" if c_enums_auto else "") +
-              " " +
-              " ".join(["--rust-source $(location {})".format(item) for item in rust_sources]) +
-              " " +
-              " ".join(["--rust-enum '{}'".format(item) for item in rust_enums]) +
-              " " +
+              (" --yamcan-enums $(location {}) ".format(yamcan_enums) if yamcan_enums else " ") +
               "--out $OUT -- " +
               "$(cppflags :{}) ".format(context_name) +
               " ".join(clang_flags),
-        visibility = visibility,
-    )
-
-def rig_python_model(
-        name: str,
-        out: str,
-        rust_source: str,
-        class_name: str,
-        symbol_prefix: str,
-        buck_target: str,
-        env_var: str,
-        enum_env_var: str,
-        enum_target: str,
-        visibility: list[str] | None = None):
-    __rules__["genrule"](
-        name = name,
-        out = out,
-        cmd = "python3 $(location //sim/bindings/firmware/runtime:gen-python-model) " +
-              "--rust-source $(location {}) ".format(rust_source) +
-              "--out $OUT " +
-              "--class-name '{}' ".format(class_name) +
-              "--symbol-prefix '{}' ".format(symbol_prefix) +
-              "--buck-target '{}' ".format(buck_target) +
-              "--env-var '{}' ".format(env_var) +
-              "--enum-env-var '{}' ".format(enum_env_var) +
-              "--enum-target '{}'".format(enum_target),
         visibility = visibility,
     )
 
@@ -383,7 +350,6 @@ def _controller_deps(component: str, extra_deps: list[str]):
 
 def rig_embedded_controller_model(
         controller: str,
-        class_name: str,
         component: str,
         platform_variants,
         python_srcs: list[str],
@@ -392,11 +358,10 @@ def rig_embedded_controller_model(
         bindgen_types: list[str],
         enum_headers: list[str],
         c_enums: list[str],
-        model_target: str,
+        python_metadata: str | None = None,
         extra_deps: list[str] = [],
         bindgen_functions: list[str] | None = None,
         bindgen_vars: list[str] | None = None,
-        enum_rust_enums: list[str] = [],
         model_rust_modules: dict[str, str] = {},
         short_enums: bool = False,
         rust_env_prefix: str | None = None,
@@ -428,16 +393,9 @@ def rig_embedded_controller_model(
         )
         model_rust_env["{}_MODEL_MODULES_RS".format(controller_upper)] = ":model-modules-rs"
 
-    rig_python_model(
+    native.alias(
         name = "{}-py".format(controller_lower),
-        out = "{}.py".format(controller_lower),
-        rust_source = ":rust-wrapper-src",
-        class_name = class_name,
-        symbol_prefix = "{}_sim".format(controller_lower),
-        buck_target = "{}:sil-so".format(model_target),
-        env_var = "{}_SIM_LIB".format(controller_upper),
-        enum_env_var = "{}_ENUMS_PY".format(controller_upper),
-        enum_target = "{}:enums-py".format(model_target),
+        actual = python_metadata if python_metadata else _controller_codegen_artifact(component, "yamcan_metadata.py"),
         visibility = visibility,
     )
 
@@ -489,9 +447,7 @@ def rig_embedded_controller_model(
             ":model-c-support",
         ] + common_deps,
         c_enums = c_enums,
-        c_enums_auto = True,
-        rust_sources = [_controller_codegen_artifact(component, "rust_faults_generated.rs")] if enum_rust_enums else [],
-        rust_enums = enum_rust_enums,
+        yamcan_enums = _controller_codegen_artifact(component, "yamcan_enums.py"),
         clang_flags = clang_flags,
         visibility = visibility,
     )

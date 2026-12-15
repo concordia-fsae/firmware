@@ -99,8 +99,4 @@ static VCREAR: Mutex<NodeModel<Vcrear, RTController>> = Mutex::new(NodeModel::ne
 rig_model_abi!(VCREAR, rig_runtime::node_abi);
 rig_model_fault_abi!();
 
-rig_yamcan_network!(
-    VCREAR_CAN_NETWORK,
-    rust_model_generated,
-    yamcan
-);
+rig_yamcan_network!(VCREAR_CAN_NETWORK, rust_model_generated);

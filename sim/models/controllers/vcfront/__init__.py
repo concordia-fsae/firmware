@@ -1,6 +1,9 @@
+from rig import load_generated_enums, load_generated_module
+from sim.bindings.firmware.can.can import CanNetworkMetadata
+from sim.bindings.firmware.runtime import FirmwareNodeRig
 from sim.bindings.firmware.timer import TimerInterface
 from sim.bindings.firmware.uart import UartInterface
-from rig import extend_model_class, load_generated_enums, load_generated_module
+
 from .extensions import VcfrontPytestHelpers
 from .simple import VcfrontSimpleModel
 
@@ -9,10 +12,10 @@ def _load_generated() -> None:
     if "VcfrontModel" in globals():
         return
 
-    model = load_generated_module(
+    metadata = load_generated_module(
         "VCFRONT_MODEL_PY",
         "//sim/models/controllers/vcfront:vcfront-py",
-        "vcfront_generated_model",
+        "vcfront_generated_metadata",
     )
     enums = _load_generated_enums()
 
@@ -25,7 +28,11 @@ def _load_generated() -> None:
     globals()["UartPort"] = enums.UartPort
     VcfrontPytestHelpers.AnalogInput = enums.AnalogInput
 
-    class VcfrontModel(extend_model_class(model.VcfrontModel, VcfrontPytestHelpers)):
+    class VcfrontModel(VcfrontPytestHelpers, FirmwareNodeRig):
+        buck_target = "//sim/models/controllers/vcfront:sil-so"
+        env_var = "VCFRONT_SIM_LIB"
+        symbol_prefix = "vcfront_sim"
+        _can_metadata = CanNetworkMetadata.from_module(metadata)
         timer = TimerInterface(enums.TimerPort, enums.TimerChannel)
         uart = UartInterface()
 

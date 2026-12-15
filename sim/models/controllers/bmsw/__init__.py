@@ -1,4 +1,9 @@
-from rig import extend_model_class, load_generated_enums, load_generated_module
+import ctypes
+from functools import cache, cached_property
+
+from rig import load_generated_enums, load_generated_module
+from sim.bindings.firmware.can.can import CanNetworkMetadata
+from sim.bindings.firmware.runtime import FirmwareNodeRig
 
 from .extensions import BmswModelExtensions
 from .segment import BmsSegmentModel, BmsSegmentPort
@@ -9,14 +14,20 @@ from .simple import (
 )
 
 
+@cache
+def _node_can_metadata(offset: int) -> CanNetworkMetadata:
+    module = load_generated_module(
+        "BMSW_MODEL_PY",
+        "//sim/models/controllers/bmsw:bmsw-py",
+        f"bmsw_{offset}_generated_metadata",
+        relative_path=f"{offset}.py",
+    )
+    return CanNetworkMetadata.from_module(module)
+
+
 def _load_generated() -> None:
     if "BmswModel" in globals():
         return
-    model = load_generated_module(
-        "BMSW_MODEL_PY",
-        "//sim/models/controllers/bmsw:bmsw-py",
-        "bmsw_generated_model",
-    )
     enums = load_generated_enums(
         "BMSW_ENUMS_PY",
         "//sim/models/controllers/bmsw:enums-py",
@@ -26,10 +37,20 @@ def _load_generated() -> None:
     for name in ("AnalogInput", "DigitalInput", "DigitalIo", "Fault"):
         globals()[name] = getattr(enums, name)
 
-    class BmswModel(extend_model_class(model.BmswModel, BmswModelExtensions)):
+    class BmswModel(BmswModelExtensions, FirmwareNodeRig):
+        buck_target = "//sim/models/controllers/bmsw:sil-so"
+        env_var = "BMSW_SIM_LIB"
+        symbol_prefix = "bmsw_sim"
         AnalogInput = enums.AnalogInput
         DigitalInput = enums.DigitalInput
         DigitalIo = enums.DigitalIo
+
+        @cached_property
+        def _can_metadata(self) -> CanNetworkMetadata:
+            offset = self.bind_symbol(
+                "rig_model_yamcan_node_offset", restype=ctypes.c_uint8
+            )()
+            return _node_can_metadata(offset)
 
     globals()["BmswModel"] = BmswModel
 
