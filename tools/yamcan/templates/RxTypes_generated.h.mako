@@ -7,17 +7,14 @@
 
 #include "YamcanNetwork.h"
 
-%for node in nodes:
-  %for bus in node.on_buses:
-<% layouts, _ = node.rx_value_layouts(bus) %>\
-    %for name, members in layouts.items():
+%for bus in rx_codec_buses:
+  %for name, members in bus["layouts"]:
 typedef struct
 {
-      %for c_type, member in members:
+    %for c_type, member in members:
     ${c_type} ${member};
-      %endfor
-} CANRX_${bus.upper()}_${name};
-
     %endfor
+} ${name};
+
   %endfor
 %endfor

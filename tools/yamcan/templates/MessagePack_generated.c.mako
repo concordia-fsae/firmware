@@ -3,44 +3,28 @@
 
 <%namespace file="message_pack.mako" import="write_payload"/>\
 
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for msg in node.messages.values():
-      %if bus in msg.source_buses and not msg.from_bridge:
-<%
-    fields = msg.get_non_val_sigs()
-    name = f"CAN_{msg.rx_name()}_S"
-    encode = f"CANTX_{bus.upper()}_encode_{msg.tx_id_name()}"
-    args = ([f"const {name} *values"] if fields else []) + (["uint8_t counter"] if msg.counter_sig else []) + ["CAN_frame_S *frame"]
-%>\
-void ${encode}(${", ".join(args)})
+%for encoder in tx_encoders:
+void ${encoder.symbol}(${encoder.args})
 {
-    frame->id = CAN_${bus.upper()}_${msg.tx_id_name()}_ID;
-    frame->len = ${msg.length_bytes}U;
+    frame->id = ${encoder.payload["id_macro"]};
+    frame->len = ${encoder.payload["length"]}U;
     frame->rtr = false;
-    frame->bus = CAN_BUS_${bus.upper()};
+    frame->bus = CAN_BUS_${encoder.payload["bus"]};
     CAN_data_T *message = &frame->data;
     message->u64 = 0U;
-<%write_payload(bus, msg)%>\
+${write_payload(encoder.payload)}\
 }
 
-        %if rust_codegen and any(field.discrete_values for field in fields):
-<%
-    ffi_args = [f"{'int32_t' if field.discrete_values else field.c_type} {msg.rx_name(field.name)}" for field in fields]
-    ffi_args += (["uint8_t counter"] if msg.counter_sig else []) + ["CAN_frame_S *frame"]
-%>\
-void ${encode}_rust(${", ".join(ffi_args)})
+  %if rust_codegen and encoder.shim_args:
+void ${encoder.ffi_symbol}(${encoder.shim_args})
 {
-    const ${name} values = {
-          %for field in fields:
-        .${msg.rx_name(field.name)} = ${f"({field.c_type})" if field.discrete_values else ""}${msg.rx_name(field.name)},
-          %endfor
+    const ${encoder.values_type} values = {
+    %for initializer in encoder.shim_initializers:
+        ${initializer},
+    %endfor
     };
-    ${encode}(&values, ${"counter, " if msg.counter_sig else ""}frame);
+    ${encoder.symbol}(&values, ${encoder.shim_counter_arg}frame);
 }
 
-        %endif
-      %endif
-    %endfor
-  %endfor
+  %endif
 %endfor

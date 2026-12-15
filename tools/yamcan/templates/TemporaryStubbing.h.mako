@@ -1,4 +1,3 @@
-<%namespace file="message_pack.mako" import = "*"/>\
 /*
  * TemporaryStubbing.h
  * Default transmit predicates
@@ -11,12 +10,11 @@
  *                              D E F I N E S
  ******************************************************************************/
 
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for msg in node.messages.values():
-      %if bus in msg.source_buses:
-<%make_transmitstub(msg)%>\
-      %endif
-    %endfor
+%for bus in tx_buses:
+  %for message in bus["messages"]:
+
+#ifndef transmit_${message["name"]}
+#define transmit_${message["name"]} true
+#endif
   %endfor
 %endfor

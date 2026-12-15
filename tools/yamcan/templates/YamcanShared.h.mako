@@ -26,64 +26,46 @@
 static_assert(YAMCAN_RX_DECODE_MODE == YAMCAN_RX_DECODE_EAGER || YAMCAN_RX_DECODE_MODE == YAMCAN_RX_DECODE_LAZY,
               "Select an RX decode mode in YamcanConfig.h");
 
-%for node in nodes:
-  %for bus in node.on_buses:
-<%
-    messages = [msg for msg in node.received_msgs.values() if (bus, msg.name) in node.rx_fields_by_source
-                and not (msg.node_ref.duplicateNode and msg.node_ref.offset)]
-%>\
+%for bus in rx_store_buses:
 typedef struct
 {
     ## Validators and multi-source signals have a single slot per bus and sender.
-    %for sig, field, sources in node.rx_signals(bus):
-<%
-  source_node = field.message_ref.node_ref
-  if sources[0].signal_objs[sig] in node.rx_single_source_fields(bus, sources[0]):
-    continue
-%>\
-<% array = f'[{source_node.total_duplicates}U]' if source_node.duplicateNode else '' %>\
-    ${field.c_type} signal_${field.message_ref.rx_name(sig)}${array}; // [${field.unit.name}] ${field.description}
+    %for signal in bus["shared_signals"]:
+    ${signal["c_type"]} signal_${signal["member"]}${signal["array"]}; // [${signal["unit"]}] ${signal["description"]}
     %endfor
-    %for msg in messages:
+    %for message in bus["stored"]:
     struct {
         uint32_t timestamp;
-<%
-    fields = node.rx_value_fields(bus, msg)
-    raw = node.rx_has_raw_frame(bus, msg)
-%>\
-        %if fields:
-            %if any(field.offset for field in fields):
+        %if message["has_fields"]:
+            %if message["read"]["seen"]:
 #if YAMCAN_RX_DECODE_MODE == YAMCAN_RX_DECODE_LAZY
         bool seen;
 #endif
             %endif
 #if YAMCAN_RX_DECODE_MODE == YAMCAN_RX_DECODE_EAGER
-        CANRX_${bus.upper()}_${msg.rx_name()}_values_S values;
+        ${message["values_type"]} values;
 #endif
-            %if not raw:
+            %if not message["raw"]:
 #if YAMCAN_RX_DECODE_MODE == YAMCAN_RX_DECODE_LAZY
-        uint8_t payload[${msg.length_bytes}U];
+        uint8_t payload[${message["length"]}U];
 #endif
             %endif
         %endif
-        %if raw:
+        %if message["raw"]:
         CAN_data_T raw;
         %endif
-        %if (bus, msg.name) in node.bridged_rx_messages:
+        %if message["bridged"]:
         bool new_message;
         %endif
-    } ${msg.rx_name()}${f'[{msg.node_ref.total_duplicates}U]' if msg.node_ref.duplicateNode else ''};
+    } ${message["name"]}${message["array"]};
     %endfor
-} CANRX_${bus.upper()}_messages_S;
-  %endfor
+} CANRX_${bus["upper"]}_messages_S;
 %endfor
 
 typedef struct {
     uint32_t seq;
-%for node in nodes:
-  %for bus in node.on_buses:
-    CANRX_${bus.upper()}_messages_S ${bus}_messages;
-  %endfor
+%for bus in rx_store_buses:
+    CANRX_${bus["upper"]}_messages_S ${bus["name"]}_messages;
 %endfor
 } YamcanShared;
 

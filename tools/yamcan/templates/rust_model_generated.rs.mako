@@ -2,9 +2,6 @@
  * rust_model_generated.rs
  * Generated Rust network types and descriptors.
  */
-<%!
-from codegen import rust_pascal
-%>\
 
 use crate::SignalMeasurement;
 use crate::yamcan::{
@@ -17,7 +14,7 @@ use crate::yamcan::{
 #[repr(u8)]
 pub enum Bus {
 %for bus in bus_order:
-    ${rust_pascal(bus)},
+    ${bus_variants[bus]},
 %endfor
 }
 
@@ -25,7 +22,7 @@ impl NetworkBus for Bus {
     fn as_str(self) -> &'static str {
         match self {
 %for bus in bus_order:
-            Self::${rust_pascal(bus)} => "${bus}",
+            Self::${bus_variants[bus]} => "${bus}",
 %endfor
         }
     }
@@ -35,16 +32,16 @@ impl NetworkBus for Bus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 pub enum ${enum_data["type_name"]} {
-    %for label, raw in enum_data["values"]:
-    ${rust_pascal(label)} = ${raw},
+    %for label, variant, raw in enum_data["values"]:
+    ${variant} = ${raw},
     %endfor
 }
 
 impl ${enum_data["type_name"]} {
     pub fn from_raw(value: i32) -> Option<Self> {
         match value {
-        %for label, raw in enum_data["values"]:
-            ${raw} => Some(Self::${rust_pascal(label)}),
+        %for label, variant, raw in enum_data["values"]:
+            ${raw} => Some(Self::${variant}),
         %endfor
             _ => None,
         }
@@ -52,8 +49,8 @@ impl ${enum_data["type_name"]} {
 
     pub fn as_str(self) -> &'static str {
         match self {
-        %for label, raw in enum_data["values"]:
-            Self::${rust_pascal(label)} => "${label}",
+        %for label, variant, raw in enum_data["values"]:
+            Self::${variant} => "${label}",
         %endfor
         }
     }
@@ -116,7 +113,7 @@ pub struct ${signal["struct_ident"]}(pub ${signal["field_type"]});
 
 impl ${signal["struct_ident"]} {
     pub const NAME: &'static str = "${signal["name"]}";
-    pub const UNIT: Option${"<"}&'static str> = ${'None' if signal["unit"] == '' else 'Some("' + signal["unit"] + '")'};
+    pub const UNIT: Option${"<"}&'static str> = ${signal["unit_option"]};
     pub const ID: SignalId = SignalId::${signal["variant"]};
 }
 
@@ -129,11 +126,11 @@ impl From<${signal["struct_ident"]}> for SignalMeasurement {
             raw: sample.0.map(i32::from),
             label: sample.0.map(${signal["enum_type"]}::as_str),
         }
-        %elif signal["field_type"] == "bool":
+        %elif signal["measurement_kind"] == "Boolean":
         Self::Bool(id, sample.0)
-        %elif signal["field_type"].startswith("u"):
+        %elif signal["measurement_kind"] == "Unsigned":
         Self::U64(id, u64::from(sample.0))
-        %elif signal["field_type"].startswith("i"):
+        %elif signal["measurement_kind"] == "Signed":
         Self::I64(id, i64::from(sample.0))
         %else:
         Self::F64(id, f64::from(sample.0))
@@ -191,7 +188,7 @@ pub enum RxMessage {
 }
 
 impl RxMessage {
-%for signature in ("frame(&self) -> &RxFrame", "into_frame(self) -> RxFrame"):
+%for signature in frame_accessors:
     pub fn ${signature} {
         match self {
 %for messages in bus_messages.values():
@@ -231,7 +228,7 @@ impl RxMessage {
         match self {
 %for messages in bus_messages.values():
   %for msg in messages:
-    %if msg["fault_message"] and msg["signals"]:
+    %if msg["has_fault_signals"]:
             Self::${msg["struct_ident"]}(message, _) => {
                 let mut faults = Vec::new();
       %for signal in msg["signals"]:
@@ -267,27 +264,19 @@ impl RxMessage {
 pub mod tx {
     use super::*;
 
-%for bus, messages in tx_bus_messages.items():
-  %for msg in messages:
-    %if not msg["forwarded"]:
-<%
-    fields = msg["signals"]
-    ty = rust_pascal(bus + "_" + msg["name"])
-%>\
+%for msg in rust_tx_types:
     #[repr(C)]
     #[derive(Clone, Copy, Debug)]
-    pub struct ${ty} {
-      %for f in fields:
+    pub struct ${msg["rust_type"]} {
+      %for f in msg["signals"]:
         pub ${f["member"]}: ${f["field_type"]},
       %endfor
     }
 
-    impl ${ty} {
-        pub const ID: u32 = ${hex(msg["id"])};
+    impl ${msg["rust_type"]} {
+        pub const ID: u32 = ${msg["hex_id"]};
         pub const DLC: u8 = ${msg["len"]};
     }
-    %endif
-  %endfor
 %endfor
 }
 

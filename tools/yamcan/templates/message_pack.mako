@@ -1,123 +1,93 @@
-<%! from classes.Types import Signedness %>
-<%def name="make_packfn(bus, msg)">
-static bool pack_${bus.upper()}_${msg.name}(CAN_data_T *message, const uint8_t counter)
+<%def name="make_packfn(message)">
+static bool ${message["pack"]}(CAN_data_T *message, const uint8_t counter)
 {
     (void)message;
-  %if msg.fault_message:
+  %if message["fault"]:
     (void)counter;
     *message = set_fault_message;
-  %elif msg.injected_tx:
+  %elif message["injected"]:
     (void)counter;
-    if (__atomic_load_n(&CANTX_inject_${bus.upper()}_${msg.name}_state.state, __ATOMIC_ACQUIRE) != CANTX_INJECT_READY)
+    if (__atomic_load_n(&${message["injection"]}.state, __ATOMIC_ACQUIRE) != CANTX_INJECT_READY)
     {
         return false;
     }
-    *message = CANTX_inject_${bus.upper()}_${msg.name}_state.raw;
+    *message = ${message["injection"]}.raw;
   %else:
-    if (transmit_${msg.name} == false)
+    if (transmit_${message["name"]} == false)
     {
         return false;
     }
 
-    %if not msg.counter_sig:
+    %if not message["counter"]:
     (void)counter;
     %endif
-<%write_payload(bus, msg, scheduled=True)%>\
+${write_payload(message, scheduled=True)}\
   %endif
 
     return true;
 }
 </%def>
 
-<%def name="make_packtable(bus, msgs, cycle_time)">
-static const packTable_S ${bus.upper()}_packTable_${cycle_time}ms[] = {
-  %for msg in msgs:
-<%
-  msg_name = msg.tx_id_name()
-  callback = f"YAMCAN_forward_{msg.origin_bus.upper()}_{msg.name}" if msg.from_bridge else f"pack_{bus.upper()}_{msg.name}"
-%>\
-    %if bus in msg.source_buses:
-    { &${callback}, CAN_${bus.upper()}_${msg_name}_ID, ${msg.length_bytes}U },
-    %endif
+<%def name="make_packtable(table)">
+static const packTable_S ${table["name"]}[] = {
+  %for message in table["messages"]:
+    { &${message["callback"]}, ${message["id_macro"]}, ${message["length"]}U },
   %endfor
 };
 </%def>
 
-<%def name="make_field_writer(bus, msg, signal)">
-<%
-    start = signal.start_bit
-    width = signal.native_representation.bit_width
-    word = next(n for n in (8, 16, 32, 64) if start // n == (start + width - 1) // n)
-    slot = "m->u64" if word == 64 else f"m->u{word}[{start // word}U]"
-    shift_type = "uint64_t" if word == 64 else "uint32_t"
-    rep = signal.native_representation
-    is_float = "float" in signal.datatype.value
-    def literal(x):
-        return f"{float(x)}f" if is_float else str(int(x))
-    # Keep intermediate signed scaled values representable until masked.
-    raw_type = ("int" if rep.signedness == Signedness.signed else "uint") + str(word) + "_t"
-%>\
-static inline __attribute__((always_inline)) void write_${bus.upper()}_${msg.name}_${signal.get_name_nodeless()}(CAN_data_T *m, ${signal.c_type} val)
+<%def name="make_field_writer(field)">
+static inline __attribute__((always_inline)) void ${field["name"]}(CAN_data_T *m, ${field["c_type"]} val)
 {
-  %if signal.is_boolean():
-    ${slot} |= (uint8_t)((val ? 1U : 0U) << ${start % 8}U);
+  %if field["boolean"]:
+    ${field["slot"]} |= (uint8_t)((val ? 1U : 0U) << ${field["bit"]}U);
   %else:
-    %if signal.should_clamp_pack_input():
-      %if is_float or int(rep.range.min) != 0:
-    if (val < ${literal(rep.range.min)})
+    %if field["minimum"] is not None:
+    if (val < ${field["minimum"]})
     {
-        val = ${literal(rep.range.min)};
-    }
-      %endif
-    if (val > ${literal(rep.range.max)})
-    {
-        val = ${literal(rep.range.max)};
+        val = ${field["minimum"]};
     }
     %endif
-    uint${word}_t bits = (uint${word}_t)(${raw_type})((val - ${literal(signal.offset)}) / ${literal(signal.scale)});
-    %if width < word:
-    bits &= ${hex((1 << width) - 1)}U;
+    %if field["maximum"] is not None:
+    if (val > ${field["maximum"]})
+    {
+        val = ${field["maximum"]};
+    }
     %endif
-    %if rep.endianness.value == 0 and width > 8:
-<%
-    swap = next(n for n in (16, 32, 64) if width <= n)
-    padding = (8 - width % 8) % 8
-%>\
-    bits = __builtin_bswap${swap}((uint${swap}_t)bits)${f" >> {swap - width - padding}U" if swap > width + padding else ""};
-      %if padding:
-    bits = (bits & ${hex((1 << (width % 8)) - 1)}U) | ((bits & ~(uint${word}_t)0xffU) >> ${padding}U);
+    uint${field["word"]}_t bits = (uint${field["word"]}_t)(${field["raw_type"]})((val - ${field["offset"]}) / ${field["scale"]});
+    %if field["mask"]:
+    bits &= ${field["mask"]}U;
+    %endif
+    %if field["swap"]:
+    bits = __builtin_bswap${field["swap"]}((uint${field["swap"]}_t)bits)${field["swap_shift"]};
+      %if field["padding"]:
+    bits = (bits & ${field["padding_mask"]}U) | ((bits & ~(uint${field["word"]}_t)0xffU) >> ${field["padding"]}U);
       %endif
     %endif
-    ${slot} |= (uint${word}_t)((${shift_type})bits << ${start % word}U);
+    ${field["slot"]} |= (uint${field["word"]}_t)((${field["shift_type"]})bits << ${field["shift"]}U);
   %endif
 }
 </%def>
 \
-<%def name="make_transmitstub(message)">
-#ifndef transmit_${message.name}
-#define transmit_${message.name} true
-#endif
-</%def>
-\
-<%def name="write_payload(bus, msg, scheduled=False)">
-  %for signal in msg.get_non_val_sigs():
+<%def name="write_payload(message, scheduled=False)">
+  %for writer, accessor, member in message["fields"]:
     %if scheduled:
-#ifdef tx_${signal.get_name_nodeless()}
-    write_${bus.upper()}_${msg.name}_${signal.get_name_nodeless()}(message, tx_${signal.get_name_nodeless()}());
+#ifdef tx_${accessor}
+    ${writer}(message, tx_${accessor}());
 #endif
     %else:
-    write_${bus.upper()}_${msg.name}_${signal.get_name_nodeless()}(message, values->${msg.rx_name(signal.name)});
+    ${writer}(message, values->${member});
     %endif
   %endfor
-  %if msg.counter_sig:
-    write_${bus.upper()}_${msg.name}_${msg.counter_sig.get_name_nodeless()}(message, counter);
+  %if message["counter"]:
+    ${message["counter"]}(message, counter);
   %endif
-  %if msg.checksum_sig:
-    uint32_t checksum = CAN_${bus.upper()}_${msg.name}_CRC;
-    for (uint8_t i = 0U; i < ${msg.length_bytes}U; ++i)
+  %if message["checksum"]:
+    uint32_t checksum = ${message["crc_macro"]};
+    for (uint8_t i = 0U; i < ${message["length"]}U; ++i)
     {
         checksum += message->u8[i];
     }
-    write_${bus.upper()}_${msg.name}_${msg.checksum_sig.get_name_nodeless()}(message, (${msg.checksum_sig.c_type})checksum);
+    ${message["checksum"]}(message, (${message["checksum_type"]})checksum);
   %endif
 </%def>
