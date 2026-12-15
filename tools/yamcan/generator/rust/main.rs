@@ -6,10 +6,13 @@ use anyhow::{Context, Result, ensure};
 use clap::Parser;
 
 use crate::artifact::{ArtifactDirectory, RenderArtifact};
+use crate::codegen::Codegen;
 use crate::network::{Manifest, ManifestFile, NetworkReports};
 use crate::network_model::Network;
 
+mod abi_model;
 mod artifact;
+mod c;
 mod codegen;
 mod network;
 mod network_builder;
@@ -45,6 +48,14 @@ struct Args {
     /// Generate bus load statistics.
     #[arg(long, requires = "output_dir")]
     gen_stats: bool,
+
+    /// Node to generate sources for. Repeat alongside --codegen-dir for multiple nodes.
+    #[arg(short, long, requires = "codegen_dir")]
+    node: Vec<String>,
+
+    /// Directory for the sources of the corresponding --node.
+    #[arg(short, long, requires = "node")]
+    codegen_dir: Vec<PathBuf>,
 
     /// Write a YAML manifest of message IDs.
     #[arg(long)]
@@ -92,6 +103,10 @@ fn read_network(path: &Path) -> Result<Network> {
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    ensure!(
+        args.node.len() == args.codegen_dir.len(),
+        "provide the same number of nodes and codegen directories"
+    );
     let network = if let Some(directory) = args.data_dir {
         println!("Parsing network...");
         let network = network_builder::build(&directory)?;
@@ -103,7 +118,7 @@ fn main() -> Result<()> {
         read_network(path)?
     } else {
         ensure!(
-            args.manifest_output.is_none() && args.output_dir.is_none(),
+            args.manifest_output.is_none() && args.output_dir.is_none() && args.node.is_empty(),
             "generation requires --build or --resolved-network"
         );
         return Ok(());
@@ -118,5 +133,5 @@ fn main() -> Result<()> {
         let reports = NetworkReports::new(&network, args.gen_dbc || both, args.gen_stats || both)?;
         reports.write_artifacts(&network, &output)?;
     }
-    Ok(())
+    Codegen::write_nodes(network, args.node.into_iter().zip(args.codegen_dir))
 }
