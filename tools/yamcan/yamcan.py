@@ -15,7 +15,7 @@ import zlib
 
 from classes.Can import CanBus, CanMessage, CanNode, CanSignal, DiscreteValues
 from classes.Types import *
-from rust_codegen import rust_model_context
+from codegen import rust_model_context
 
 NODE_FILE = "{name}.yaml"
 MESSAGE_FILE = "{name}-message.yaml"

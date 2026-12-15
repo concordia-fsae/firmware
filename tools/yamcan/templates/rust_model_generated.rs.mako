@@ -3,7 +3,7 @@
  * Generated Rust network types and descriptors.
  */
 <%!
-from rust_codegen import rust_pascal
+from codegen import rust_pascal
 %>\
 
 use crate::SignalMeasurement;
