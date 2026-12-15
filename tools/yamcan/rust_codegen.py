@@ -5,9 +5,17 @@ from dataclasses import dataclass
 from typing import TypedDict
 
 from c_abi import CFrameBinding
-from codegen import Codegen, FrameAbi, TemplateContext
+from codegen import Artifact, Codegen, FrameAbi
+from rust_emit import (
+    rust_decode,
+    rust_descriptors,
+    rust_encode,
+    rust_faults,
+    rust_model,
+    rust_routes,
+)
 from classes.Can import CanMessage, CanSignal
-from classes.Types import Signedness
+from classes.Types import Endianess, Signedness
 
 
 TYPE_MAP = {
@@ -39,6 +47,7 @@ class RustWireDescriptor(TypedDict):
     scale: float
     offset: float
     signed: str
+    byte_order: str
     min: float
     max: float
 
@@ -116,6 +125,10 @@ class RustForwardRoute(TypedDict):
     bridged_ids: str
 
 
+def rust_byte_order(endianness: Endianess) -> str:
+    return "Big" if endianness == Endianess.big else "Little"
+
+
 def wire_descriptor(signal: CanSignal) -> RustWireDescriptor:
     wire = signal.wire_field
     return {
@@ -124,6 +137,7 @@ def wire_descriptor(signal: CanSignal) -> RustWireDescriptor:
         "scale": float(wire.scale),
         "offset": float(wire.offset),
         "signed": "true" if wire.signedness == Signedness.signed else "false",
+        "byte_order": rust_byte_order(wire.endianness),
         "min": float(wire.minimum),
         "max": float(wire.maximum),
     }
@@ -220,16 +234,39 @@ class RustGetter:
     node_arg: str
 
 
+class RustModelContext(TypedDict):
+    bus_order: list[str]
+    bus_variants: dict[str, str]
+    bus_interfaces: dict[str, str]
+    rust_tx_types: list[RustTxType]
+    frame_accessors: tuple[str, ...]
+    bus_messages: dict[str, list[RustRxMessage]]
+    tx_bus_messages: dict[str, list[RustTxMessage]]
+    codec_bus_messages: dict[str, list[RustMessageCodec]]
+    frame_decoders: tuple[RustDecoder, ...]
+    extern_getters: tuple[RustGetter, ...]
+    discrete_enums: dict[str, RustEnumDescriptor]
+    forward_routes: list[RustForwardRoute]
+
+
+class RustFaultContext(TypedDict):
+    faults_sent: list[tuple[str, str, int]]
+    faults_received: list[list[tuple[str, int]]]
+    fault_count: int
+
+
 class RustCodegen:
     def __init__(self, context: Codegen):
         self.context = context
 
-    def templates(self) -> Iterator[TemplateContext]:
-        yield TemplateContext("rust_faults_generated.rs.mako", self.fault_context())
+    def artifacts(self) -> Iterator[Artifact]:
+        yield Artifact("rust_faults_generated.rs", rust_faults(self.fault_context()))
         model = self.model_context()
-        for part in ("model", "descriptors", "decode", "encode", "routes"):
-            values = {"tx_encoders": self.encoders()} if part == "encode" else model
-            yield TemplateContext(f"rust_{part}_generated.rs.mako", values)
+        yield Artifact("rust_model_generated.rs", rust_model(model))
+        yield Artifact("rust_descriptors_generated.rs", rust_descriptors(model))
+        yield Artifact("rust_decode_generated.rs", rust_decode(model))
+        yield Artifact("rust_encode_generated.rs", rust_encode(self.encoders()))
+        yield Artifact("rust_routes_generated.rs", rust_routes(model))
 
     def encoders(self) -> tuple[RustEncoder, ...]:
         encoders = []
@@ -274,7 +311,7 @@ class RustCodegen:
                 )
         return tuple(encoders)
 
-    def model_context(self) -> dict[str, object]:
+    def model_context(self) -> RustModelContext:
         node = self.context.node
         bus_order = []
         bus_messages: dict[str, list[RustRxMessage]] = {}
@@ -338,7 +375,8 @@ class RustCodegen:
                 checksum_expr=(
                     f"Some(ChecksumDescriptor {{ start_bit: {checksum.field.start_bit}u8, "
                     f"bit_width: {checksum.field.bit_width}u8, crc: {checksum.seed:#x}u32, "
-                    f"payload_mask: {checksum.payload_mask:#x}u64 }})"
+                    f"payload_mask: {checksum.payload_mask:#x}u64, "
+                    f"byte_order: ByteOrder::{rust_byte_order(checksum.field.endianness)} }})"
                     if checksum
                     else "None"
                 ),
@@ -569,9 +607,9 @@ class RustCodegen:
             "forward_routes": forward_routes,
         }
 
-    def fault_context(self) -> dict[str, object]:
+    def fault_context(self) -> RustFaultContext:
         faults = self.context.faults
-        return dict(
+        return RustFaultContext(
             faults_sent=[
                 (name, rust_pascal(name), index) for name, index in faults.sent
             ],
