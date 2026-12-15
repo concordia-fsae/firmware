@@ -16,7 +16,7 @@ def _uv_tool_impl(ctx: AnalysisContext) -> list[Provider]:
 
     srcs = []
     for src in [ctx.attrs.pyproject_file, ctx.attrs.lock_file]:
-        srcs.append(ctx.actions.symlink_file("out/{}".format(src.short_path), src))
+        srcs.append(ctx.actions.symlink_file("out/{}".format(src.basename), src))
 
     for src in ctx.attrs.srcs + ctx.attrs.deps:
         srcs.append(ctx.actions.symlink_file("srcs/{}".format(src.short_path), src))

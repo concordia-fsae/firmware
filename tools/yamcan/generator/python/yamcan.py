@@ -16,10 +16,11 @@ from network_json import resolved_network_data, write_json
 from rust_codegen import RustCodegen
 
 
-def generate_dbcs(network: ResolvedNetwork, bus: CanBus, output_dir: Path):
-    text = render_dbc(Codegen.dbc_context(bus, network.discrete_values))
+def generate_dbcs(network: ResolvedNetwork, output_dir: Path):
     output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / f"{bus.name}.dbc").write_text(text, encoding="utf-8")
+    for bus in network.buses.values():
+        text = render_dbc(Codegen.dbc_context(bus, network.discrete_values))
+        (output_dir / f"{bus.name}.dbc").write_text(text, encoding="utf-8")
 
 
 def codegen(
@@ -29,10 +30,11 @@ def codegen(
 ):
     for node_name, output_dir in nodes:
         if node_name not in network.nodes:
-            raise Exception(f"Error: Node not defined for node '{node_name}'")
+            raise ValueError(f"Node not defined for node '{node_name}'")
 
         context = Codegen(network, node_name)
-        artifacts = list(CCodegen(context).artifacts(rust_codegen))
+        c_codegen = CCodegen(context)
+        artifacts = list(c_codegen.artifacts(rust_codegen))
         if rust_codegen:
             artifacts.extend(RustCodegen(context).artifacts())
 
@@ -152,7 +154,7 @@ def parse_args() -> Namespace:
 
     args = parser.parse_args()
 
-    if (args.codegen_dir and not args.node) or (not args.codegen_dir and args.node):
+    if bool(args.codegen_dir) != bool(args.node):
         raise Exception(
             "You must either provide both a node and codegen directory, or neither"
         )
@@ -374,11 +376,15 @@ def main():
         for bus in network.buses.values():
             if (not args.dbc and not args.stats) or args.stats:
                 calculate_bus_load(bus, args.output_dir)
-            if (not args.dbc and not args.stats) or args.dbc:
-                generate_dbcs(network, bus, args.output_dir)
+        if (not args.dbc and not args.stats) or args.dbc:
+            generate_dbcs(network, args.output_dir)
 
-    if args.node:
-        codegen(network, zip(args.node, args.codegen_dir), args.rust_codegen)
+    if args.node and args.codegen_dir:
+        codegen(
+            network,
+            zip(args.node, args.codegen_dir),
+            args.rust_codegen,
+        )
 
 
 if __name__ == "__main__":
