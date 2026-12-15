@@ -9,6 +9,7 @@ use crate::abi_model::{BindingAbi, BusAbi, suffix};
 use crate::artifact::{ArtifactDirectory, RenderArtifacts};
 use crate::c::CCodegen;
 use crate::network_model::{DiscreteValues, Frame, FrameId, Network, Node};
+use crate::python::PythonCodegen;
 use crate::rust::RustCodegen;
 
 /// Select and prepare typed data for an artifact generator.
@@ -29,6 +30,7 @@ impl Codegen {
         network: Network,
         nodes: impl IntoIterator<Item = (String, PathBuf)>,
         rust: bool,
+        python: bool,
     ) -> Result<()> {
         let mut nodes = nodes.into_iter();
         let Some((node, directory)) = nodes.next() else {
@@ -36,21 +38,25 @@ impl Codegen {
         };
         let abi = BindingAbi::new(&network, &node)?;
         let mut codegen = Self { network, abi };
-        codegen.write_artifacts(&directory, rust)?;
+        codegen.write_artifacts(&directory, rust, python)?;
         for (node, directory) in nodes {
             codegen.abi = BindingAbi::new(&codegen.network, &node)?;
-            codegen.write_artifacts(&directory, rust)?;
+            codegen.write_artifacts(&directory, rust, python)?;
         }
         Ok(())
     }
 
-    fn write_artifacts(&self, directory: &Path, rust: bool) -> Result<()> {
+    fn write_artifacts(&self, directory: &Path, rust: bool, python: bool) -> Result<()> {
         let output = ArtifactDirectory::new(directory)?;
         let c_codegen = CCodegen::new().build(self);
         output.write(c_codegen.render_artifacts(self))?;
         if rust {
             let rust_codegen = RustCodegen::new().build(self);
             output.write(rust_codegen.render_artifacts(self))?;
+        }
+        if python {
+            let python_codegen = PythonCodegen::new().build(self);
+            output.write(python_codegen.render_artifacts(self))?;
         }
         Ok(())
     }

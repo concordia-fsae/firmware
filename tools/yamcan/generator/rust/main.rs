@@ -17,6 +17,7 @@ mod codegen;
 mod network;
 mod network_builder;
 mod network_model;
+mod python;
 mod rust;
 mod wire;
 
@@ -61,6 +62,10 @@ struct Args {
     /// Generate Rust bindings alongside the C sources.
     #[arg(long)]
     rust_codegen: bool,
+
+    /// Generate Python bindings alongside the C sources.
+    #[arg(long, requires = "node")]
+    python_codegen: bool,
 
     /// Write a YAML manifest of message IDs.
     #[arg(long)]
@@ -142,5 +147,6 @@ fn main() -> Result<()> {
         network,
         args.node.into_iter().zip(args.codegen_dir),
         args.rust_codegen,
+        args.python_codegen,
     )
 }
