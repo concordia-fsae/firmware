@@ -17,6 +17,7 @@ mod codegen;
 mod network;
 mod network_builder;
 mod network_model;
+mod rust;
 mod wire;
 
 #[derive(Parser)]
@@ -56,6 +57,10 @@ struct Args {
     /// Directory for the sources of the corresponding --node.
     #[arg(short, long, requires = "node")]
     codegen_dir: Vec<PathBuf>,
+
+    /// Generate Rust bindings alongside the C sources.
+    #[arg(long)]
+    rust_codegen: bool,
 
     /// Write a YAML manifest of message IDs.
     #[arg(long)]
@@ -133,5 +138,9 @@ fn main() -> Result<()> {
         let reports = NetworkReports::new(&network, args.gen_dbc || both, args.gen_stats || both)?;
         reports.write_artifacts(&network, &output)?;
     }
-    Codegen::write_nodes(network, args.node.into_iter().zip(args.codegen_dir))
+    Codegen::write_nodes(
+        network,
+        args.node.into_iter().zip(args.codegen_dir),
+        args.rust_codegen,
+    )
 }
