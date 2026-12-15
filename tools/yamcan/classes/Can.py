@@ -1,22 +1,24 @@
 import copy
+from collections.abc import Mapping
+from dataclasses import dataclass
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from math import ceil, log
-from typing import List, Optional, Set, Tuple
-from schema import Schema, Or, Optional, And
+from typing import Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple
+from schema import Schema, Or, Optional as SchemaOptional, And
 from zlib import crc32
 
 from .Types import *
 
 NATREP_SCHEMA = Schema(
     {
-        Optional("endianness"): str,
-        Optional("bitWidth"): int,
-        Optional("resolution"): Or(int, float),
-        Optional("range"): {
+        SchemaOptional("endianness"): str,
+        SchemaOptional("bitWidth"): int,
+        SchemaOptional("resolution"): Or(int, float),
+        SchemaOptional("range"): {
             "min": Or(int, float),
             "max": Or(int, float),
         },
-        Optional("signedness"): str,
+        SchemaOptional("signedness"): str,
     }
 )
 
@@ -69,17 +71,7 @@ class CanObject:
 
 
 class DiscreteValues:
-    """
-    Singleton class in which all the discrete value tables defined in
-    discrete_values.yaml will be stored
-    """
-
-    _instance = None
-
-    def __new__(cls, *args, **kwargs):
-        if not cls._instance:
-            cls._instance = super(DiscreteValues, cls).__new__(cls, *args, **kwargs)
-        return cls._instance
+    """Discrete value tables scoped to a loaded network."""
 
     def __repr__(self):
         return str(dict(self))
@@ -88,15 +80,34 @@ class DiscreteValues:
         for attr, value in self.__dict__.items():
             yield attr, value
 
-    def update(self, other):
-        if other is not None:
-            if isinstance(other, DiscreteValue):
-                if other.name not in self.__dict__.keys():
-                    setattr(self, other.name, other)
-            elif isinstance(other, DiscreteValues):
-                for attr, value in other:
-                    if attr not in self.__dict__.keys():
-                        setattr(self, attr, value)
+
+class WireByteWindow(NamedTuple):
+    offset: int
+    shift: int
+    length: int
+
+
+@dataclass(frozen=True, slots=True)
+class WireField:
+    """Resolved numeric layout of a signal in a CAN payload."""
+
+    start_bit: int
+    bit_width: int
+    endianness: Endianess
+    signedness: Signedness
+    scale: float
+    offset: float
+    minimum: float
+    maximum: float
+
+    @property
+    def raw_mask(self) -> int:
+        return (1 << self.bit_width) - 1
+
+    @property
+    def byte_window(self) -> WireByteWindow:
+        offset, shift = divmod(self.start_bit, 8)
+        return WireByteWindow(offset, shift, (shift + self.bit_width + 7) // 8)
 
 
 class NativeRepresentation:
@@ -186,12 +197,11 @@ class CanSignal(CanObject):
     Defines a CAN signal to be placed into a CAN message
     """
 
-    DISC = DiscreteValues()
-
     def __init__(
         self,
         name: str,
         signal_def: dict,
+        discrete_values: DiscreteValues,
     ):
         self.name = name
         self.continuous = Continuous(
@@ -199,9 +209,9 @@ class CanSignal(CanObject):
         )
         self.description = get_if_exists(signal_def, "description", str, None)
         self.dv = get_if_exists(signal_def, "discreteValues", str, "")
-        if self.dv != "" and not any([self.dv in key for key, _ in self.DISC]):
+        if self.dv != "" and not any([self.dv in key for key, _ in discrete_values]):
             raise Exception(f"Invalid discrete value '{self.dv}' in signal '{name}'")
-        self.discrete_values = getattr(self.DISC, self.dv, None)
+        self.discrete_values = getattr(discrete_values, self.dv, None)
         try:
             self.native_representation = get_if_exists(
                 signal_def,
@@ -228,7 +238,7 @@ class CanSignal(CanObject):
         )
 
         # these will be set when building the message
-        self.message_ref = None
+        self.message_ref: Optional[CanMessage] = None
         self.start_bit = 0
         self.receivers = []
 
@@ -244,6 +254,12 @@ class CanSignal(CanObject):
             self.calc_signal_params()
 
         self._check_val_roles()
+
+    @property
+    def message(self) -> "CanMessage":
+        if self.message_ref is None:
+            raise ValueError(f"Signal '{self.name}' is not assigned to a message")
+        return self.message_ref
 
     def crc32(self):
         crc = crc32(self.name.encode())
@@ -479,19 +495,93 @@ class CanSignal(CanObject):
         )
 
     @property
+    def wire_field(self) -> WireField:
+        rep = self.native_representation
+        if rep is None or rep.bit_width is None or rep.range is None:
+            raise ValueError(
+                f"Signal '{self.name}' has an unresolved wire representation"
+            )
+        return WireField(
+            start_bit=self.start_bit,
+            bit_width=rep.bit_width,
+            endianness=rep.endianness,
+            signedness=rep.signedness,
+            scale=self.scale,
+            offset=self.offset,
+            minimum=rep.range.min,
+            maximum=rep.range.max,
+        )
+
+    @property
+    def value_type(self) -> CType:
+        if self.datatype is None:
+            raise ValueError(f"Signal '{self.name}' has an unresolved value type")
+        return self.datatype
+
+    @property
     def c_type(self):
         if self.discrete_values:
             return f"CAN_{self.discrete_values.name}_E"
-        return self.datatype.value
+        return self.value_type.value
 
     def get_name_nodeless(self):
         return "_".join(self.name.split("_")[1:])
 
 
+@dataclass(frozen=True, slots=True)
+class MessageChecksum:
+    field: WireField
+    seed: int
+    payload_mask: int
+    payload_length: int
+
+    @property
+    def payload_byte_masks(self) -> bytes:
+        return self.payload_mask.to_bytes(self.payload_length, "little")
+
+
 class CanMessage(CanObject):
     """CAN Message Class"""
 
-    DISC = DiscreteValues()
+    @property
+    def arbitration_id(self) -> int:
+        if self.id is None:
+            raise ValueError(f"Message '{self.name}' has an unresolved ID")
+        return self.id
+
+    @property
+    def payload_length(self) -> int:
+        if self.length_bytes is None:
+            raise ValueError(f"Message '{self.name}' has an unresolved length")
+        return self.length_bytes
+
+    @property
+    def receive_timeout_ms(self) -> int:
+        if self.timeout_period_ms is None:
+            raise ValueError(f"Message '{self.name}' has an unresolved timeout")
+        return self.timeout_period_ms
+
+    @property
+    def forward_source_bus(self) -> str:
+        if self.origin_bus is None:
+            raise ValueError(f"Forwarded message '{self.name}' has no source bus")
+        return self.origin_bus
+
+    @property
+    def checksum(self) -> MessageChecksum | None:
+        signal = self.checksum_sig
+        if signal is None:
+            return None
+        length = self.payload_length
+        field = signal.wire_field
+        payload_mask = ((1 << (8 * length)) - 1) & ~(field.raw_mask << field.start_bit)
+        return MessageChecksum(field, self.crc, payload_mask, length)
+
+    @property
+    def sender(self) -> "CanNode":
+        if self.node_ref is None:
+            raise ValueError(f"Message '{self.name}' is not assigned to a sender")
+        return self.node_ref
 
     def tx_id_name(self):
         # A forwarding node can transmit frames from several duplicate senders.
@@ -560,11 +650,11 @@ class CanMessage(CanObject):
             self.timeout_period_ms = 1000
 
         # Assigned later
-        self.node_ref = None
+        self.node_ref: Optional[CanNode] = None
         self.is_valid = False
 
     def crc32(self):
-        crc = crc32(self.id.to_bytes(4, "little"))
+        crc = crc32(self.arbitration_id.to_bytes(4, "little"))
         if self.counter_sig:
             crc = crc32(self.counter_sig.crc32().to_bytes(4, "little"), crc)
         if self.checksum_sig:
@@ -588,7 +678,6 @@ class CanMessage(CanObject):
         elif signal_obj.validation_role == ValidationRole.counter:
             self.counter_sig = signal_obj
         self.signal_objs[signal_obj.name] = signal_obj
-        self.DISC.update(signal_obj.discrete_values)
 
     def validate_msg(self):
         """Validate that this message meets all requirements"""
@@ -688,6 +777,53 @@ class CanMessage(CanObject):
         ]
 
 
+@dataclass(frozen=True, slots=True)
+class RxSignalSource:
+    message: CanMessage
+    field: CanSignal
+
+    @property
+    def is_validator(self) -> bool:
+        return self.field in (self.message.counter_sig, self.message.checksum_sig)
+
+
+@dataclass(frozen=True, slots=True)
+class RxSignalSources:
+    entries: tuple[RxSignalSource, ...]
+
+    @property
+    def multiple(self) -> bool:
+        return len(self.entries) > 1
+
+    @property
+    def lives_in_message(self) -> bool:
+        # A validator may update on a rejected frame. A signal with several
+        # sources belongs to the latest writer.
+        return len(self.entries) == 1 and not self.entries[0].is_validator
+
+
+@dataclass(frozen=True, slots=True)
+class RxSignalSubscription:
+    name: str
+    signal: CanSignal
+    sources: RxSignalSources
+
+
+@dataclass(frozen=True, slots=True)
+class RxMessageSubscription:
+    message: CanMessage
+    fields: tuple[CanSignal, ...]
+    retain_raw: bool
+    bridged: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RxBusSubscriptions:
+    messages: Mapping[str, RxMessageSubscription]
+    sources: Mapping[str, RxSignalSources]
+    signals: tuple[RxSignalSubscription, ...]
+
+
 class CanNode(CanObject):
     """Class defining a CAN node (i.e. ecu)"""
 
@@ -736,79 +872,59 @@ class CanNode(CanObject):
         else:
             self.signals.update(message.signal_objs)
 
-    def rx_sources(self, bus, signal):
-        return [
-            msg
-            for msg in self.received_msgs.values()
-            if signal in self.rx_fields_by_source.get((bus, msg.name), ())
-        ]
+    def subscribe(
+        self, bus: str, message: CanMessage, fields: Iterable[CanSignal]
+    ) -> None:
+        self.received_msgs.setdefault(message.name, message)
+        selected = self.rx_fields_by_source.setdefault((bus, message.name), set())
+        # Frame validation still runs when no application fields are selected.
+        for field in (*fields, message.counter_sig, message.checksum_sig):
+            if field is None or field.name in selected:
+                continue
+            selected.add(field.name)
+            self.received_sigs.setdefault(field.name, field)
+            message.add_receiver(self, field.name)
 
-    def rx_signals(self, bus):
+    def rx_subscriptions(self, bus: str) -> RxBusSubscriptions:
+        messages = {}
+        sources: dict[str, list[RxSignalSource]] = {}
+        for message in self.received_msgs.values():
+            selected = self.rx_fields_by_source.get((bus, message.name))
+            if selected is None:
+                continue
+
+            fields = tuple(
+                message.signal_objs[name]
+                for name in message.signals
+                if name in selected
+            )
+            bridged = (bus, message.name) in self.bridged_rx_messages
+            messages[message.name] = RxMessageSubscription(
+                message, fields, message.fault_message or bridged, bridged
+            )
+            for name in selected:
+                sources.setdefault(name, []).append(
+                    RxSignalSource(message, message.signal_objs[name])
+                )
+
+        signal_sources = {
+            name: RxSignalSources(tuple(entries)) for name, entries in sources.items()
+        }
+        signals = []
         for name, signal in self.received_sigs.items():
-            sender = signal.message_ref.node_ref
+            sender = signal.message.sender
             if sender.duplicateNode and sender.offset:
                 continue
-            sources = self.rx_sources(bus, name)
-            if sources:
-                if signal.message_ref not in sources:
-                    signal = sources[0].signal_objs[name]
-                yield name, signal, sources
+            subscription = signal_sources.get(name)
+            if subscription is None:
+                continue
+            if all(
+                source.message is not signal.message for source in subscription.entries
+            ):
+                signal = subscription.entries[0].field
+            signals.append(RxSignalSubscription(name, signal, subscription))
 
-    def rx_messages(self, bus):
-        return (
-            msg
-            for msg in self.received_msgs.values()
-            if (bus, msg.name) in self.rx_fields_by_source
-        )
-
-    def rx_value_fields(self, bus, msg):
-        return [
-            msg.signal_objs[name]
-            for name in msg.signals
-            if name in self.rx_fields_by_source[bus, msg.name]
-        ]
-
-    def rx_single_source_fields(self, bus, msg):
-        # Validators can change on rejected frames. A multi-source signal is
-        # owned by its latest writer. Their signal getters use separate slots.
-        return [
-            field
-            for name, field in msg.signal_objs.items()
-            if name in self.rx_fields_by_source[bus, msg.name]
-            and field not in (msg.counter_sig, msg.checksum_sig)
-            and len(self.rx_sources(bus, name)) == 1
-        ]
-
-    def rx_value_layouts(self, bus):
-        """Return decoded value layouts and the type used by each received message."""
-        layouts = {}
-        by_shape = {}
-        value_types = {}
-
-        def members(msg, fields):
-            return tuple((field.c_type, msg.rx_name(field.name)) for field in fields)
-
-        for msg in self.rx_messages(bus):
-            fields = members(msg, self.rx_value_fields(bus, msg))
-            if fields:
-                key = (msg.rx_name(), fields)
-                if key not in by_shape:
-                    name = msg.rx_name() + "_values_S"
-                    if name in layouts:
-                        name = msg.name + "_values_S"
-                    by_shape[key] = name
-                    layouts[name] = fields
-                value_types[msg.name] = by_shape[key]
-
-        return layouts, value_types
-
-    def rx_has_raw_frame(self, bus, msg):
-        return msg.fault_message or (bus, msg.name) in self.bridged_rx_messages
-
-    def rx_decoder_name(self, bus, msg, field):
-        if len(self.rx_sources(bus, field.name)) > 1:
-            return msg.rx_name() + "_" + field.get_name_nodeless()
-        return msg.rx_name(field.name)
+        return RxBusSubscriptions(messages, signal_sources, tuple(signals))
 
     def scheduled_forwarded_messages(self):
         return (
@@ -833,8 +949,6 @@ class CanNode(CanObject):
 class CanBus(CanObject):
     """Class defining a physical CAN Bus"""
 
-    DISC = DiscreteValues()
-
     def __init__(self, bus_def):
         self.name = get_if_exists(bus_def, "name", str, "")
         self.interface_type = get_if_exists(bus_def, "interfaceType", str, "physical")
@@ -847,6 +961,12 @@ class CanBus(CanObject):
 
         self.is_valid = False
         self._check_valid()
+
+    @property
+    def physical_baudrate(self) -> int:
+        if self.baudrate is None:
+            raise ValueError(f"CAN bus '{self.name}' has no physical baudrate")
+        return self.baudrate
 
     def __repr__(self):
         return f"CAN Bus Definition:\n\
@@ -903,3 +1023,30 @@ class CanBus(CanObject):
 
         self.messages.update(node.messages)
         self.signals.update(node.signals)
+
+
+def resolve_message_crcs(nodes: Iterable[CanNode]) -> None:
+    """Assign each on-wire message seed, including copies used by routing."""
+    messages = [message for node in nodes for message in node.messages.values()]
+    originals = [
+        message
+        for message in messages
+        if not (message.from_bridge or message.injected_tx)
+    ]
+    base_seeds = {
+        (message.sender.name, message.rx_name()): message.crc32()
+        for message in originals
+        if message.sender.duplicateNode and message.sender.offset == 0
+    }
+
+    for message in originals:
+        sender = message.sender
+        if sender.duplicateNode:
+            message.crc = base_seeds[sender.name, message.rx_name()]
+        else:
+            message.crc = message.crc32()
+
+    seeds_by_id = {message.arbitration_id: message.crc for message in originals}
+    for message in messages:
+        if message.from_bridge or message.injected_tx:
+            message.crc = seeds_by_id[message.arbitration_id]

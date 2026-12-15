@@ -142,6 +142,10 @@ class CType(Enum):
     float32_t = "float32_t"
     float64_t = "float64_t"
 
+    @property
+    def is_float(self) -> bool:
+        return self in (CType.float32_t, CType.float64_t)
+
     @classmethod
     def from_val(cls, bit_width: int, signed: bool, flt: bool):
         if bit_width == 1 and not signed and not flt:
