@@ -58,7 +58,7 @@ def load_shared_library(path: pathlib.Path) -> ctypes.CDLL:
 
 
 def load_generated_module(
-    env_var: str, target: str, module_name: str
+    env_var: str, target: str, module_name: str, *, relative_path: str | None = None
 ) -> types.ModuleType:
     module_path = os.environ.get(env_var)
     if module_path is None:
@@ -66,6 +66,8 @@ def load_generated_module(
             f"{env_var} is not configured; build {target} with Buck and pass its output explicitly"
         )
     path = pathlib.Path(module_path)
+    if relative_path is not None:
+        path /= relative_path
     spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"failed to load generated module {module_name} from {path}")

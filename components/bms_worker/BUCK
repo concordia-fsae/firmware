@@ -61,6 +61,7 @@ prebuilt_cxx_library(
         network_dep = "//network:network",
         node = "bmsw_{}".format(node),
         rust_wrapper = True,
+        python_bindings = True,
         visibility = ["//sim/models/controllers/bmsw/..."],
     )
     for node in range(max_node_count)

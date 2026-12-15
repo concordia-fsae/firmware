@@ -35,11 +35,10 @@ manifest filters, and excessive physical-bus utilization fail the build.
 
 ## Buck integration
 
-Consumers normally use the macros in
-[`defs.bzl`](defs.bzl), rather than invoking the Python implementation
-directly:
+Consumers use the macros in [`defs.bzl`](defs.bzl). Buck invokes
+`//tools/yamcan:yamcan`, the Rust host executable.
 
-- `build_network` parses and caches a network definition directory.
+- `build_network` resolves the network definitions into a JSON file.
 - `generate_code` creates node-specific C artifacts and libraries.
 - `generate_resources` creates the generated artifact set, with optional Rust
   wrappers.
@@ -61,6 +60,17 @@ Firmware components and drive-stack applications use `generate_code` or the
 lower-level generation macros in their `BUCK` files. When adding a CAN
 message, update the YAML definition, then rebuild the affected target; do not
 edit generated C/Rust files by hand.
+
+The Rust generator lives in `generator/rust`. Use `--resolved-network PATH`
+to read a resolved network or to write one when building from definitions.
+
+```bash
+yamcan --build --data-dir network/definition --resolved-network ResolvedNetwork.json
+yamcan --resolved-network ResolvedNetwork.json --node bmsb --codegen-dir generated/
+```
+
+The Python reference in `generator/python` exports a comparable JSON snapshot
+with `--build --data-dir network/definition --resolved-network-output PATH`.
 
 ## Repository boundary
 

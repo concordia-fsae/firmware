@@ -3,10 +3,8 @@ load("//sim/bindings:defs.bzl", "rig_embedded_controller_model")
 
 rig_embedded_controller_model(
     controller = "vcfront",
-    class_name = "VcfrontModel",
     component = "//components/vc/front",
     platform_variants = VCFRONT_PLATFORM_VARIANTS,
-    model_target = "//sim/models/controllers/vcfront",
     python_srcs = [
         "__init__.py",
         "extensions.py",
@@ -39,7 +37,6 @@ rig_embedded_controller_model(
         "YamcanShared",
     ],
     enum_headers = [
-        "YamcanNetwork.h",
         "HW_gpio_componentSpecific.h",
         "HW_tim.h",
         "HW_uart_componentSpecific.h",
@@ -53,8 +50,5 @@ rig_embedded_controller_model(
         "HW_UART_port_E:UartPort:HW_UART_PORT_::upper",
         "HW_TIM_port_E:TimerPort:HW_TIM_PORT_::upper",
         "HW_TIM_channel_E:TimerChannel:HW_TIM_CHANNEL_::upper",
-    ],
-    enum_rust_enums = [
-        "FmFault:Fault:Vcfront:Fault:camel",
     ],
 )
