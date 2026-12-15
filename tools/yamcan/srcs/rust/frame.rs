@@ -1,3 +1,7 @@
+mod descriptor;
+
+pub use descriptor::{BusDescriptor, BusInterfaceType, ByteOrder, SignalKind, raw_mask};
+
 /// C-compatible `CAN_frame_S` used by TX encoders and the embedded RX store.
 /// Both the bus and arbitration ID are numeric. Rust reception uses [`RxFrame`]
 /// to retain the typed bus, frame flags, and receive timestamp.

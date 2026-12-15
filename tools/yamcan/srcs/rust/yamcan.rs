@@ -10,7 +10,8 @@ pub union CanData {
     pub u8: [u8; 8],
 }
 
-pub use yamcan_frame::CanFrame;
+use yamcan_frame::raw_mask;
+pub use yamcan_frame::{BusDescriptor, BusInterfaceType, ByteOrder, CanFrame, SignalKind};
 
 pub type RxFrame = yamcan_frame::RxFrame<Bus>;
 
@@ -104,13 +105,6 @@ impl std::fmt::Display for SignalMeasurement {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SignalKind {
-    Numeric,
-    Boolean,
-    Enum,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct MessageDescriptor<B: NetworkBus> {
     pub bus: B,
@@ -139,26 +133,8 @@ pub struct EnumValueDescriptor {
     pub raw: i32,
 }
 
-#[derive(Clone, Copy)]
-pub struct BusDescriptor<B: NetworkBus> {
-    pub name: B,
-    pub interface_type: BusInterfaceType,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BusInterfaceType {
-    Physical,
-    Virtual,
-}
-
 pub trait NetworkBus: Copy + Eq + Hash {
     fn as_str(self) -> &'static str;
-}
-
-impl<B: NetworkBus> BusDescriptor<B> {
-    pub fn is_virtual(&self) -> bool {
-        self.interface_type == BusInterfaceType::Virtual
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,20 +142,6 @@ pub enum FrameDecodeError {
     MessageType,
     Length,
     Checksum,
-}
-
-fn raw_mask(width: u8) -> u64 {
-    if width >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << width) - 1
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ByteOrder {
-    Little,
-    Big,
 }
 
 #[derive(Clone, Copy, Debug)]

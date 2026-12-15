@@ -21,8 +21,6 @@ from c_emit import (
     temporary_stubbing,
     tx_schedule_header,
     render_field_writers,
-    render_payload,
-    render_payload_decoders,
     render_schedule_packers,
 )
 from codegen import Artifact, Codegen, FrameAbi
@@ -172,7 +170,7 @@ class CDecodeBus(TypedDict):
 
 class CDecodeContext(TypedDict):
     rx_codec_buses: list[CDecodeBus]
-    payload_decoders: str
+    payload_decoders: CDecodeSupport
 
 
 class CEntry(TypedDict):
@@ -265,7 +263,7 @@ class CStoreBus(TypedDict):
 
 class CStoreContext(TypedDict):
     rx_store_buses: list[CStoreBus]
-    payload_decoders: str
+    payload_decoders: CDecodeSupport
     has_received: bool
     has_snapshot: bool
 
@@ -273,7 +271,6 @@ class CStoreContext(TypedDict):
 @dataclass(frozen=True, slots=True)
 class CEncoder:
     payload: TxMessage
-    payload_code: str
     symbol: str
     ffi_symbol: str
     values_type: str
@@ -565,7 +562,6 @@ class CCodegen:
                 encoders.append(
                     CEncoder(
                         payload=payload,
-                        payload_code=render_payload(payload),
                         symbol=binding.symbol,
                         ffi_symbol=binding.ffi_symbol,
                         values_type=values_type,
@@ -676,7 +672,7 @@ class CCodegen:
             )
         return CDecodeContext(
             rx_codec_buses=buses,
-            payload_decoders=render_payload_decoders(rx_decoders(decoder_entries)),
+            payload_decoders=rx_decoders(decoder_entries),
         )
 
     def rx_store_context(self) -> CStoreContext:
@@ -896,7 +892,7 @@ class CCodegen:
             )
         return CStoreContext(
             rx_store_buses=buses,
-            payload_decoders=render_payload_decoders(rx_store_decoders(self.context)),
+            payload_decoders=rx_store_decoders(self.context),
             has_received=any(bus["stored"] for bus in buses),
             has_snapshot=any(
                 not msg["unused_payload"] for bus in buses for msg in bus["stored"]

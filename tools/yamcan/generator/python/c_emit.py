@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -19,11 +18,6 @@ if TYPE_CHECKING:
         TxSchedule,
         TxTable,
     )
-
-
-_C_SOURCES = Path(__file__).parent / "srcs" / "c"
-_RX_CACHE = (_C_SOURCES / "YamcanRxCache.inc").read_text(encoding="utf-8")
-_TX_STEP = (_C_SOURCES / "YamcanTxStep.inc").read_text(encoding="utf-8")
 
 
 def render_payload(message: TxMessage, *, scheduled: bool = False) -> str:
@@ -673,7 +667,7 @@ void {encoder.symbol}({encoder.args})
     frame->bus = CAN_BUS_{encoder.payload["bus"]};
     CAN_data_T *message = &frame->data;
     message->u64 = 0U;
-{encoder.payload_code}}}
+{render_payload(encoder.payload)}}}
 
 """)
         if rust_codegen and encoder.shim_args:
@@ -703,7 +697,7 @@ def message_pack_private(field_writers: str) -> str:
 
 
 def message_unpack(context: CDecodeContext, rust_bindings: bool) -> str:
-    payload_decoders = context["payload_decoders"]
+    payload_decoders = render_payload_decoders(context["payload_decoders"])
     rx_codec_buses = context["rx_codec_buses"]
     rust_codegen = rust_bindings
     parts: list[str] = []
@@ -813,7 +807,7 @@ def message_entry(record: CEntry) -> str:
 def rx_store(context: CStoreContext) -> str:
     has_received = context["has_received"]
     has_snapshot = context["has_snapshot"]
-    payload_decoders = context["payload_decoders"]
+    payload_decoders = render_payload_decoders(context["payload_decoders"])
     rx_store_buses = context["rx_store_buses"]
     parts: list[str] = []
     write = parts.append
@@ -828,6 +822,7 @@ def rx_store(context: CStoreContext) -> str:
  ******************************************************************************/
 
 #include "YamcanRxStore.h"
+#include "YamcanRx_private.h"
 #include "YamcanUnpack.h"
 #include "YamcanConfig.h"
 #include "CANIO_componentSpecific.h"
@@ -838,7 +833,6 @@ def rx_store(context: CStoreContext) -> str:
  ******************************************************************************/
 
 """)
-    write(_RX_CACHE)
     write("\n")
     write(payload_decoders)
     if has_received:
@@ -1206,6 +1200,7 @@ def tx_schedule(context: TxSchedule, packers: str) -> str:
 #include "YamcanTx.h"
 #include "YamcanRxStore.h"
 #include "CANIO_componentSpecific.h"
+#include "YamcanTx_private.h"
 #include "TemporaryStubbing.h"
 
 /******************************************************************************
@@ -1386,7 +1381,26 @@ void CANTX_init(uint32_t now_ms)
             f'    __atomic_store_n(&{message["injection"]}.state, CANTX_INJECT_EMPTY, __ATOMIC_RELEASE);\n'
         )
     write("}\n\n")
-    write(_TX_STEP)
+    write("""\
+bool CANTX_step(CAN_bus_E bus, uint32_t now_ms)
+{
+    CAN_frame_S message;
+    busTable_S *table = YAMCAN_nextScheduledFrame(CAN_table, bus, now_ms, &message);
+    if (table == NULL)
+    {
+        return false;
+    }
+    const uint32_t id = message.id;
+    if (!YAMCAN_TX_SUBMIT(&message))
+    {
+        retry_forward(bus, id);
+        return false;
+    }
+    accept_injection(bus, id);
+    ++table->index;
+    return true;
+}
+""")
     write("#endif // YAMCAN_TX_SUBMIT\n")
     return "".join(parts)
 
