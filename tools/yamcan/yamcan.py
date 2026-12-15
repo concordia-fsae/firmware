@@ -12,6 +12,7 @@ from codegen import Codegen
 from dbc_emit import render_dbc
 from can_network import ResolvedNetwork
 from network_loader import NetworkLoader
+from network_json import resolved_network_data, write_json
 from rust_codegen import RustCodegen
 
 
@@ -42,6 +43,12 @@ def codegen(
 
 def parse_args() -> Namespace:
     parser = ArgumentParser()
+
+    parser.add_argument(
+        "--resolved-network-output",
+        type=Path,
+        help="Write the ordered, versioned resolved network as JSON.",
+    )
 
     parser.add_argument(
         "--data-dir",
@@ -339,9 +346,17 @@ def main():
     elif args.cache_dir:
         network = ResolvedNetwork.load(args.cache_dir)
     else:
-        if args.manifest or args.output_dir or args.node:
+        if (
+            args.manifest
+            or args.output_dir
+            or args.node
+            or args.resolved_network_output
+        ):
             raise ValueError("Generation requires --build or --cache-dir")
         return
+
+    if args.resolved_network_output:
+        write_json(args.resolved_network_output, resolved_network_data(network))
 
     if args.manifest:
         if not args.filters:
