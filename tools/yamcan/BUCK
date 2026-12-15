@@ -1,10 +1,15 @@
 load("//tools/uv/defs.bzl", "uv_tool")
 
+[
+    export_file(name = header, src = "srcs/c/" + header, visibility = ["PUBLIC"])
+    for header in ["YamcanRx_private.h", "YamcanTx_private.h"]
+]
+
 uv_tool(
     name = "yamcan",
-    pyproject_file = "pyproject.toml",
-    lock_file = "uv.lock",
-    srcs = glob(["**/*.py", "srcs/c/*.inc", "srcs/**/*.rs"]),
+    pyproject_file = "generator/python/pyproject.toml",
+    lock_file = "generator/python/uv.lock",
+    srcs = glob(["generator/python/**/*.py", "srcs/**/*.rs"]),
     visibility = ["PUBLIC"],
 )
 
