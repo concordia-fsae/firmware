@@ -3,7 +3,7 @@
  * Generated Rust bus, message, signal, and enum descriptors.
  */
 <%!
-from rust_codegen import rust_pascal
+from codegen import rust_pascal
 %>\
 use super::*;
 use crate::yamcan::{

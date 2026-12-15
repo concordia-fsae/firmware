@@ -3,7 +3,7 @@
  * Generated Rust transmit encoders.
  */
 <%!
-from rust_codegen import rust_pascal
+from codegen import rust_pascal
 %>\
 use super::*;
 use super::descriptors::{YAMCAN_MESSAGE_CODECS, YAMCAN_SIGNAL_CODECS};

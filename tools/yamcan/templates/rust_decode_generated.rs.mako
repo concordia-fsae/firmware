@@ -3,7 +3,7 @@
  * Generated Rust receive decoders and store accessors.
  */
 <%!
-from rust_codegen import rust_pascal
+from codegen import rust_pascal
 %>\
 use core::ffi::c_int;
 
