@@ -74,7 +74,7 @@ def generate_resources(
         **kwargs):
     uv_genrule(
         name = name,
-        tool = "//tools/yamcan:yamcan",
+        tool = "//tools/yamcan:yamcan-python",
         outs = _codegen_outs(rust_wrapper),
         cmd = _codegen_cmd(node, rust_wrapper),
         srcs = [network_dep],
@@ -158,7 +158,7 @@ def generate_manifest(name: str, dep: str, filters: list[str], ignore_nodes: lis
 
     return uv_genrule(
         name = name,
-        tool = "//tools/yamcan:yamcan",
+        tool = "//tools/yamcan:yamcan-python",
         # Named output dir called "include"
         out = "manifest.yaml",
         cmd = (
@@ -196,7 +196,7 @@ def generate_stats(
         **kwargs):
     uv_genrule(
         name = name,
-        tool = "//tools/yamcan:yamcan",
+        tool = "//tools/yamcan:yamcan-python",
         out = "network",
         cmd = "$(python) ${TOOLDIR}/generator/python/yamcan.py --output-dir ${OUT} --cache-dir ${SRCS} --gen-stats",
         srcs = [dep],
@@ -209,7 +209,7 @@ def generate_dbcs(
         **kwargs):
     uv_genrule(
         name = name,
-        tool = "//tools/yamcan:yamcan",
+        tool = "//tools/yamcan:yamcan-python",
         out = "network",
         cmd = "$(python) ${TOOLDIR}/generator/python/yamcan.py --output-dir ${OUT} --cache-dir ${SRCS} --gen-dbc",
         srcs = [dep],
@@ -238,7 +238,7 @@ def build_network(
     )
     uv_genrule(
         name = name + "-{}".format(name_suffix),
-        tool = "//tools/yamcan:yamcan",
+        tool = "//tools/yamcan:yamcan-python",
         srcs = [":network-defs"],
         out = "network-cache",
         cmd = "$(python) ${TOOLDIR}/generator/python/yamcan.py --data-dir ${SRCS} --cache-dir ${OUT} --build",

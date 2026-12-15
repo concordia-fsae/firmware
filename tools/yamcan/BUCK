@@ -6,7 +6,7 @@ load("//tools/uv/defs.bzl", "uv_tool")
 ]
 
 uv_tool(
-    name = "yamcan",
+    name = "yamcan-python",
     pyproject_file = "generator/python/pyproject.toml",
     lock_file = "generator/python/uv.lock",
     srcs = glob(["generator/python/**/*.py", "srcs/**/*.rs"]),
@@ -63,7 +63,7 @@ rust_library(
     name = "frame",
     crate = "yamcan_frame",
     crate_root = "srcs/rust/frame.rs",
-    srcs = ["srcs/rust/frame.rs"],
+    srcs = ["srcs/rust/descriptor.rs", "srcs/rust/frame.rs"],
     edition = "2024",
     visibility = ["PUBLIC"],
 )
@@ -84,6 +84,23 @@ filegroup(
         "srcs/rust/socketcan.rs",
         "srcs/rust/store.rs",
         "srcs/rust/yamcan.rs",
+    ],
+    visibility = ["PUBLIC"],
+)
+
+rust_binary(
+    name = "yamcan",
+    crate_root = "generator/rust/main.rs",
+    srcs = glob(["generator/rust/**/*.rs"]),
+    edition = "2024",
+    deps = [
+        ":frame",
+        "//third_party:anyhow",
+        "//third_party:clap",
+        "//third_party:crc",
+        "//third_party:serde",
+        "//third_party:serde_json",
+        "//third_party:serde_yaml",
     ],
     visibility = ["PUBLIC"],
 )
