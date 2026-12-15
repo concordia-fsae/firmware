@@ -1,4 +1,3 @@
-<%namespace file="message_pack.mako" import = "*"/>\
 /*
  * NetworkDefines_generated.h
  * Node specific Network deifnitions
@@ -17,80 +16,48 @@
  ******************************************************************************/
 
 // Network Properties
-<%
-  evaluated_nodes = []
-%>\
-%for node in nodes:
-  %for msg in node.received_msgs.values():
-      %if msg.node_ref.duplicateNode and node.name not in evaluated_nodes:
-<%evaluated_nodes.append(node.name)%>\
+%if duplicate_group:
 typedef enum
 {
-      %for i in range(0, msg.node_ref.total_duplicates):
-    CAN_DUPLICATENODE_${msg.node_ref.name.upper() + str(i)},
-      %endfor
-    CAN_DUPLICATENODE_${msg.node_ref.name.upper()}_COUNT,
-} CAN_DUPLICATENODE_${msg.node_ref.name.upper()}_E;
-    %endif
+  %for node in duplicates:
+    CAN_DUPLICATENODE_${node},
   %endfor
-%endfor
+    CAN_DUPLICATENODE_${duplicate_group}_COUNT,
+} CAN_DUPLICATENODE_${duplicate_group}_E;
+%endif
 
-%for node in nodes:
 // Node Properties
-  %if node.duplicateNode:
-#define CAN_NODE_OFFSET ${node.offset}
-  %endif
+%if node_offset is not None:
+#define CAN_NODE_OFFSET ${node_offset}
+%endif
 typedef enum
 {
-  %for bus in node.on_buses:
-    CAN_BUS_${bus.upper()},
-  %endfor
+%for bus in buses:
+    CAN_BUS_${bus["name"]},
+%endfor
     CAN_BUS_COUNT,
 } CAN_bus_E;
 
-<%
-  evaluated_buses = []
-%>\
 static const CAN_busConfig_T CAN_busConfig[CAN_BUS_COUNT] = {
-  %for node in nodes:
-      %for bus in node.on_buses:
-          %if bus not in evaluated_buses:
-<%
-  evaluated_buses.append(bus)
-  if buses[bus].interface_type == "virtual":
-    baudrate = None
-  elif buses[bus].baudrate == 1000000:
-    baudrate = 'CAN_BAUDRATE_1MBIT'
-  elif buses[bus].baudrate == 500000:
-    baudrate = 'CAN_BAUDRATE_500KBIT'
-  else:
-    raise Exception("Unsupported baudrate")
-%>\
-    %if baudrate is None:
-    [CAN_BUS_${bus.upper()}] = { },
-    %else:
-    [CAN_BUS_${bus.upper()}] = { .baudrate = ${baudrate}, },
-    %endif
-          %endif
-    %endfor
-  %endfor
+%for bus in buses:
+  %if bus["baudrate"] is None:
+    [CAN_BUS_${bus["name"]}] = { },
+  %else:
+    [CAN_BUS_${bus["name"]}] = { .baudrate = ${bus["baudrate"]}, },
+  %endif
+%endfor
 };
-  %for bus in node.on_buses:
+%for bus in buses:
 
-// ${bus.upper()}
+// ${bus["name"]}
 // Transmission ID's
-    %for msg in node.messages.values():
-      %if bus in msg.source_buses:
-#define CAN_${bus.upper()}_${msg.tx_id_name()}_ID ${hex(msg.id)}U
-#define CAN_${bus.upper()}_${msg.name}_CRC ${hex(msg.crc)}U
-      %endif
-    %endfor
+  %for id_name, name, id, crc in bus["tx"]:
+#define CAN_${bus["name"]}_${id_name}_ID ${id}U
+#define CAN_${bus["name"]}_${name}_CRC ${crc}U
+  %endfor
 // Reception ID's
-    %for msg in node.received_msgs.values():
-      %if bus in msg.source_buses:
-#define CAN_${bus.upper()}_${msg.name}_ID ${hex(msg.id)}U
-#define CAN_${bus.upper()}_${msg.name}_CRC ${hex(msg.crc)}U
-      %endif
-    %endfor
+  %for name, id, crc in bus["rx"]:
+#define CAN_${bus["name"]}_${name}_ID ${id}U
+#define CAN_${bus["name"]}_${name}_CRC ${crc}U
   %endfor
 %endfor

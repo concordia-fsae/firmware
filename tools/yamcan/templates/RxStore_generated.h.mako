@@ -17,56 +17,34 @@
  *                              D E F I N E S
  ******************************************************************************/
 
-%for node in nodes:
-  %for bus in node.on_buses:
-#define CANRX_${bus.upper()}_messages (g_yamcan->${bus}_messages)
-  %endfor
+%for bus in rx_store_buses:
+#define ${bus["prefix"]}_messages (g_yamcan->${bus["name"]}_messages)
 %endfor
 
 /******************************************************************************
  *            P U B L I C  F U N C T I O N  P R O T O T Y P E S
  ******************************************************************************/
 
-<%
-    messages_by_bus = {}
-    for node in nodes:
-        for bus in node.on_buses:
-            messages_by_bus[node, bus] = [
-                msg for msg in node.received_msgs.values()
-                if (bus, msg.name) in node.rx_fields_by_source and not (msg.node_ref.duplicateNode and msg.node_ref.offset)
-            ]
-
-    def node_arg(sender):
-        return ', uint8_t nodeId' if sender.duplicateNode else ''
-
-    def node_arg_only(sender):
-        return 'uint8_t nodeId' if sender.duplicateNode else 'void'
-%>\
 // Message health
-%for (node, bus), messages in messages_by_bus.items():
-  %for msg in messages:
-CANRX_MESSAGE_health_E CANRX_${bus.upper()}_getHealth_${msg.rx_name()}(${node_arg_only(msg.node_ref)});
+%for bus in rx_store_buses:
+  %for message in bus["stored"]:
+CANRX_MESSAGE_health_E ${bus["prefix"]}_getHealth_${message["name"]}(${message["health_arg"]});
   %endfor
 %endfor
 
 // Message getters
-%for (node, bus), messages in messages_by_bus.items():
-<%
-    prefix = f"CANRX_{bus.upper()}"
-%>\
-  %for msg in messages:
-    %if node.rx_value_fields(bus, msg):
-CANRX_MESSAGE_health_E ${prefix}_getMessage_${msg.rx_name()}(${prefix}_${msg.rx_name()}_values_S *val${node_arg(msg.node_ref)});
-    %elif node.rx_has_raw_frame(bus, msg):
-CANRX_MESSAGE_health_E ${prefix}_getMessage_${msg.rx_name()}(uint8_t payload[${msg.length_bytes}U]${node_arg(msg.node_ref)});
+%for bus in rx_store_buses:
+  %for message in bus["stored"]:
+    %if message["has_getter"]:
+CANRX_MESSAGE_health_E ${bus["prefix"]}_getMessage_${message["name"]}(${message["values_arg"]}${message["arg"]});
     %endif
   %endfor
 %endfor
 
 // Signal getters
-%for node, bus in messages_by_bus:
-  %for name, signal, _ in node.rx_signals(bus):
-CANRX_MESSAGE_health_E CANRX_${bus.upper()}_get_${signal.message_ref.rx_name(name)}(${signal.c_type} * const val${node_arg(signal.message_ref.node_ref)});
+%for bus in rx_store_buses:
+  %for getter in bus["getters"]:
+CANRX_MESSAGE_health_E ${bus["prefix"]}_get_${getter["member"]}(${getter["c_type"]} * const val${getter["arg"]});
   %endfor
 %endfor
 
@@ -76,40 +54,26 @@ void CANRX_storeFrame(const CAN_frame_S *message);
 /******************************************************************************
  *                       I N L I N E  A C C E S S O R S
  ******************************************************************************/
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for message in node.received_msgs:
-        %if (bus, message) in node.rx_fields_by_source and node.rx_has_raw_frame(bus, node.received_msgs[message]):
-<%
-  duplicate = node.received_msgs[message].node_ref.duplicateNode
-  offset = node.received_msgs[message].node_ref.offset
-  msg_name = node.received_msgs[message].rx_name()
-  index = f'[{offset}U]' if duplicate else ''
-%>\
+%for bus in rx_store_buses:
+  %for frame in bus["frames"]:
+    %if frame["raw"]:
 
-static inline CAN_data_T* CANRX_${bus.upper()}_rawMessage_${message}(void)
+static inline CAN_data_T* CANRX_${bus["upper"]}_rawMessage_${frame["name"]}(void)
 {
-    return &CANRX_${bus.upper()}_messages.${msg_name}${index}.raw;
+    return &${frame["slot"]}.raw;
 }
-      %endif
-      %if (bus, message) in node.rx_fields_by_source and (bus, message) in node.bridged_rx_messages:
-<%
-  duplicate = node.received_msgs[message].node_ref.duplicateNode
-  offset = node.received_msgs[message].node_ref.offset
-  msg_name = node.received_msgs[message].rx_name()
-  index = f'[{offset}U]' if duplicate else ''
-%>\
+    %endif
+    %if frame["bridged"]:
 
-static inline bool CANRX_${bus.upper()}_rawBridgeWaiting_${message}(void)
+static inline bool CANRX_${bus["upper"]}_rawBridgeWaiting_${frame["name"]}(void)
 {
-    return __atomic_load_n(&CANRX_${bus.upper()}_messages.${msg_name}${index}.new_message, __ATOMIC_RELAXED);
+    return __atomic_load_n(&${frame["slot"]}.new_message, __ATOMIC_RELAXED);
 }
 
-static inline void CANRX_${bus.upper()}_setRawBridgeWaiting_${message}(bool val)
+static inline void CANRX_${bus["upper"]}_setRawBridgeWaiting_${frame["name"]}(bool val)
 {
-    __atomic_store_n(&CANRX_${bus.upper()}_messages.${msg_name}${index}.new_message, val, __ATOMIC_RELAXED);
+    __atomic_store_n(&${frame["slot"]}.new_message, val, __ATOMIC_RELAXED);
 }
-      %endif
-    %endfor
+    %endif
   %endfor
 %endfor

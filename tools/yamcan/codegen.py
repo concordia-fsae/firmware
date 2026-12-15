@@ -1,378 +1,171 @@
-"""Shared metadata for the generated Rust network and codecs."""
+"""Resolve the network data shared by Yamcan's artifact generators."""
 
-from collections import OrderedDict
+from collections.abc import Mapping
+from dataclasses import dataclass
 
-TYPE_MAP = {
-    "float32_t": "f32",
-    "float64_t": "f64",
-    "uint8_t": "u8",
-    "uint16_t": "u16",
-    "uint32_t": "u32",
-    "uint64_t": "u64",
-    "int8_t": "i8",
-    "int16_t": "i16",
-    "int32_t": "i32",
-    "int64_t": "i64",
-    "bool": "bool",
-}
+from classes.Can import CanBus, CanMessage, CanNode, CanSignal, DiscreteValues
+from can_network import ResolvedNetwork
 
 
-def rust_type_for(signal):
-    if signal.discrete_values:
-        return "c_int"
-    if signal.is_boolean():
-        return "bool"
-    return TYPE_MAP.get(signal.datatype.name, "f64")
+@dataclass(frozen=True, slots=True)
+class TemplateContext:
+    """Arguments passed to one Mako template."""
+
+    name: str
+    values: Mapping[str, object]
 
 
-def sanitize_ident(name):
-    chars = []
-    for ch in name:
-        if ch.isalnum():
-            chars.append(ch)
-        else:
-            chars.append("_")
+@dataclass(frozen=True, slots=True)
+class FrameAbi:
+    """Frame identity and ordered values without language-specific types."""
 
-    ident = "".join(chars).strip("_")
-    if not ident:
-        ident = "value"
-    if ident[0].isdigit():
-        ident = "_" + ident
-    return ident
+    bus: str
+    message: CanMessage
+    fields: tuple[CanSignal, ...]
 
 
-def rust_pascal(name):
-    sanitized = sanitize_ident(name)
-    parts = []
-    current = ""
-    for idx, ch in enumerate(sanitized):
-        if ch == "_":
-            if current:
-                parts.append(current)
-                current = ""
-            continue
-        if (
-            current
-            and ch.isupper()
-            and (
-                current[-1].islower()
-                or (idx + 1 < len(sanitized) and sanitized[idx + 1].islower())
-            )
-        ):
-            parts.append(current)
-            current = ch
-            continue
-        current += ch
-
-    if current:
-        parts.append(current)
-
-    if not parts:
-        return "Value"
-    return "".join(part[:1].upper() + part[1:] for part in parts)
+@dataclass(frozen=True, slots=True)
+class FrameAbis:
+    received: Mapping[str, tuple[FrameAbi, ...]]
+    transmitted: Mapping[str, tuple[FrameAbi, ...]]
 
 
-def rust_model_context(nodes, can_bus_defs):
-    bus_order = []
-    bus_messages = OrderedDict()
-    tx_bus_messages = OrderedDict()
-    codec_bus_messages = OrderedDict()
-    frame_decoders = OrderedDict()
-    extern_getters = OrderedDict()
-    discrete_enums = OrderedDict()
+@dataclass(frozen=True, slots=True)
+class FaultPositions:
+    """Fault names and wire bit positions for one node."""
 
-    def codec_signal_entries(message):
-        signal_entries = []
-        for signal in message.signal_objs.values():
-            if signal.validation_role.name != "none":
-                continue
+    sent: tuple[tuple[str, int], ...]
+    received: Mapping[str, tuple[tuple[str, int], ...]]
 
-            if signal.discrete_values:
-                enum_type = rust_pascal(signal.discrete_values.name)
-                discrete_enums.setdefault(
-                    signal.discrete_values.name,
-                    {
-                        "type_name": enum_type,
-                        "values": list(signal.discrete_values.values.items()),
-                    },
+    @classmethod
+    def from_node(cls, node: CanNode) -> "FaultPositions":
+        sent = []
+        received: dict[str, list[tuple[str, int]]] = {}
+        for message in node.messages.values():
+            if message.fault_message and not message.from_bridge:
+                sent.extend(
+                    (
+                        f"{field.message.sender.name}_{field.get_name_nodeless()}",
+                        int(field.start_bit),
+                    )
+                    for field in message.signal_objs.values()
                 )
-                signal_kind = "SignalKind::Enum"
-            elif signal.is_boolean():
-                enum_type = None
-                signal_kind = "SignalKind::Boolean"
-            else:
-                enum_type = None
-                signal_kind = "SignalKind::Numeric"
+        for message in node.received_msgs.values():
+            if message.fault_message and message.signal_objs:
+                received.setdefault(message.sender.name, []).extend(
+                    (name, int(field.start_bit))
+                    for name, field in message.signal_objs.items()
+                )
+        return cls(
+            tuple(sent), {node: tuple(group) for node, group in received.items()}
+        )
 
-            signal_entries.append(
-                {
-                    "name": signal.name,
-                    "enum_name": signal.discrete_values.name
-                    if signal.discrete_values
-                    else None,
-                    "enum_type": enum_type,
-                    "unit": signal.unit.name if signal.unit else "",
-                    "kind": signal_kind,
-                    "start_bit": signal.start_bit,
-                    "bit_width": signal.native_representation.bit_width,
-                    "scale": float(signal.scale),
-                    "offset": float(signal.offset),
-                    "signed": "true"
-                    if signal.native_representation.signedness.name == "signed"
-                    else "false",
-                    "min": float(signal.native_representation.range.min),
-                    "max": float(signal.native_representation.range.max),
-                }
-            )
-        return signal_entries
 
-    def codec_message_entry(bus, message_name, message):
-        checksum = None
-        if message.checksum_sig is not None:
-            checksum = {
-                "start_bit": message.checksum_sig.start_bit,
-                "bit_width": message.checksum_sig.native_representation.bit_width,
-                "crc": message.crc32(),
-            }
-        return {
-            "ident": f"{bus}_{message_name}".upper(),
-            "name": message_name,
-            "id": message.id,
-            "len": message.length_bytes,
-            "checksum": checksum,
-            "signals": codec_signal_entries(message),
+class Codegen:
+    """Prepare one node's shared model for the C and Rust context builders."""
+
+    def __init__(self, network: ResolvedNetwork, node_name: str):
+        node = network.nodes[node_name]
+        self.node = node
+        self.buses = network.buses
+        self.discrete_values = network.discrete_values
+        self.rx_subscriptions = network.rx_subscriptions[node_name]
+        self.frame_abis = FrameAbis(
+            received={
+                bus: tuple(
+                    FrameAbi(bus, item.message, item.fields)
+                    for item in subscriptions.messages.values()
+                )
+                for bus, subscriptions in self.rx_subscriptions.items()
+            },
+            transmitted={
+                bus: tuple(
+                    FrameAbi(bus, message, tuple(message.get_non_val_sigs()))
+                    for message in node.messages.values()
+                    if bus in message.source_buses
+                )
+                for bus in node.on_buses
+            },
+        )
+        self.tx_periods: Mapping[int, tuple[CanMessage, ...]] = {
+            period: tuple(messages)
+            for period, messages in node.messages_by_cycle_time().items()
         }
+        self.scheduled_forwarded = tuple(node.scheduled_forwarded_messages())
+        self.faults = FaultPositions.from_node(node)
+        self.routes = network.routes[node_name]
 
-    for node in nodes:
-        for bus in node.on_buses:
-            if bus not in bus_messages:
-                bus_messages[bus] = []
-                bus_order.append(bus)
-            if bus not in codec_bus_messages:
-                codec_bus_messages[bus] = []
-
-            seen_message_idents = {message["ident"] for message in bus_messages[bus]}
-            seen_tx_message_idents = {
-                message["ident"] for message in tx_bus_messages.get(bus, [])
-            }
-            seen_codec_message_idents = {
-                message["ident"] for message in codec_bus_messages[bus]
-            }
-            for message_name, message in node.received_msgs.items():
-                if (bus, message_name) not in node.rx_fields_by_source:
-                    continue
-
-                duplicate_msg = message.node_ref.duplicateNode
-                msg_alias = message.node_ref.alias if duplicate_msg else None
-                msg_suffix = (
-                    message.name.split("_", 1)[1] if duplicate_msg else message.name
-                )
-                msg_display = f"{msg_alias}_{msg_suffix}" if msg_alias else message.name
-                msg_ident = f"{bus}_{msg_display}".upper()
-                if msg_ident in seen_message_idents:
-                    continue
-
-                signal_entries = []
-                for signal in node.rx_value_fields(bus, message):
-                    signal_name = signal.name
-                    sig_suffix = signal_name.split("_", 1)[1]
-                    getter_suffix = (
-                        signal.name
-                        if not duplicate_msg
-                        else f"{message.node_ref.name.upper()}_{sig_suffix}"
-                    )
-                    rust_type = rust_type_for(signal)
-
-                    if signal.discrete_values:
-                        enum_type = rust_pascal(signal.discrete_values.name)
-                        discrete_enums.setdefault(
-                            signal.discrete_values.name,
-                            {
-                                "type_name": enum_type,
-                                "values": list(signal.discrete_values.values.items()),
-                            },
+    @staticmethod
+    def dbc_context(bus: CanBus, discrete_values: DiscreteValues) -> TemplateContext:
+        messages = []
+        for message in bus.messages.values():
+            signals = []
+            for signal in message.signal_objs.values():
+                rep = signal.wire_field
+                start = rep.start_bit
+                if rep.endianness.value == 0:
+                    start = 7 - (start % 8) + int(start / 7) * 8
+                signals.append(
+                    dict(
+                        name=signal.name,
+                        start=start,
+                        width=rep.bit_width,
+                        endian=rep.endianness.value,
+                        sign=rep.signedness.value,
+                        scale=rep.scale,
+                        offset=rep.offset,
+                        minimum=rep.minimum,
+                        maximum=rep.maximum,
+                        unit=signal.unit.value,
+                        receivers=",".join(
+                            receiver.alias.upper() for receiver in signal.receivers
                         )
-                    else:
-                        enum_type = None
-
-                    getter_symbol = f"CANRX_{bus.upper()}_get_{getter_suffix}"
-                    getter_key = (getter_symbol, rust_type, duplicate_msg)
-                    extern_getters.setdefault(
-                        getter_key,
-                        {
-                            "symbol": getter_symbol,
-                            "rust_type": rust_type,
-                            "duplicate": duplicate_msg,
-                        },
+                        or "Vector__XXX",
                     )
-
-                    field_type = f"Option<{enum_type}>" if enum_type else rust_type
-                    if duplicate_msg:
-                        sig_display = f"{message.node_ref.alias}_{sig_suffix}"
-                        method_source = sig_suffix
-                    else:
-                        sig_display = signal.name
-                        method_source = signal.name
-
-                    method_name = sanitize_ident(method_source)
-                    signal_struct_ident = (
-                        f"{msg_ident}_{sanitize_ident(sig_display).upper()}_SIGNAL"
-                    )
-                    if enum_type:
-                        signal_kind = "SignalKind::Enum"
-                    elif field_type == "bool":
-                        signal_kind = "SignalKind::Boolean"
-                    else:
-                        signal_kind = "SignalKind::Numeric"
-
-                    signal_entries.append(
-                        {
-                            "name": sig_display,
-                            "unit": signal.unit.name if signal.unit else "",
-                            "getter": getter_symbol,
-                            "node_id": message.node_ref.offset
-                            if duplicate_msg
-                            else None,
-                            "method_name": method_name,
-                            "struct_ident": signal_struct_ident,
-                            "variant": rust_pascal(f"{bus}_{msg_display}_{sig_suffix}"),
-                            "enum_type": enum_type,
-                            "enum_name": signal.discrete_values.name
-                            if signal.discrete_values
-                            else None,
-                            "field_type": field_type,
-                            "kind": signal_kind,
-                            "raw_type": rust_type,
-                        }
-                    )
-
-                message_struct_ident = rust_pascal(f"{bus}_{msg_display}")
-                decoder = f"CANRX_{bus.upper()}_decodeFrame_{message.name}"
-                if any(field["enum_type"] for field in signal_entries):
-                    decoder += "_rust"
-                frame_decoders[decoder] = signal_entries
-                bus_messages[bus].append(
-                    {
-                        "decoder": decoder,
-                        "ident": msg_ident,
-                        "name": msg_display,
-                        "sender": message.node_ref.alias,
-                        "fault_message": message.fault_message,
-                        "id": message.id,
-                        "len": message.length_bytes,
-                        "signals": signal_entries,
-                        "struct_ident": message_struct_ident,
-                    }
                 )
-                seen_message_idents.add(msg_ident)
-                if msg_ident not in seen_codec_message_idents:
-                    codec_bus_messages[bus].append(
-                        codec_message_entry(bus, msg_display, message)
-                    )
-                    seen_codec_message_idents.add(msg_ident)
-
-            if bus not in tx_bus_messages:
-                tx_bus_messages[bus] = []
-            for message_name, message in node.messages.items():
-                if bus not in message.source_buses:
-                    continue
-
-                msg_ident = f"{bus}_{message.name}".upper()
-                if msg_ident in seen_tx_message_idents:
-                    continue
-
-                signal_entries = []
-                for signal in message.signal_objs.values():
-                    if signal.validation_role.name != "none":
-                        continue
-
-                    if signal.discrete_values:
-                        enum_type = rust_pascal(signal.discrete_values.name)
-                        discrete_enums.setdefault(
-                            signal.discrete_values.name,
-                            {
-                                "type_name": enum_type,
-                                "values": list(signal.discrete_values.values.items()),
-                            },
-                        )
-                        signal_kind = "SignalKind::Enum"
-                    elif signal.is_boolean():
-                        enum_type = None
-                        signal_kind = "SignalKind::Boolean"
-                    else:
-                        enum_type = None
-                        signal_kind = "SignalKind::Numeric"
-
-                    signal_entries.append(
-                        {
-                            "name": signal.name,
-                            "member": message.rx_name(signal.name),
-                            "field_type": enum_type or rust_type_for(signal),
-                            "enum_name": signal.discrete_values.name
-                            if signal.discrete_values
-                            else None,
-                            "enum_type": enum_type,
-                            "unit": signal.unit.name if signal.unit else "",
-                            "kind": signal_kind,
-                            "start_bit": signal.start_bit,
-                            "bit_width": signal.native_representation.bit_width,
-                            "scale": float(signal.scale),
-                            "offset": float(signal.offset),
-                            "signed": "true"
-                            if signal.native_representation.signedness.name == "signed"
-                            else "false",
-                            "min": float(signal.native_representation.range.min),
-                            "max": float(signal.native_representation.range.max),
-                        }
-                    )
-
-                tx_bus_messages[bus].append(
-                    {
-                        "ident": msg_ident,
-                        "encode": f"CANTX_{bus.upper()}_encode_{message.tx_id_name()}",
-                        "counter": message.counter_sig is not None,
-                        "forwarded": message.from_bridge,
-                        "name": message.name,
-                        "id": message.id,
-                        "len": message.length_bytes,
-                        "signals": signal_entries,
-                    }
+            messages.append(
+                dict(
+                    id=message.arbitration_id
+                    if message.arbitration_id <= 0x7FF
+                    else message.arbitration_id + 0x80000000,
+                    name=message.name,
+                    length=message.payload_length,
+                    sender=message.node_name,
+                    signals=signals,
                 )
-                seen_tx_message_idents.add(msg_ident)
-                if msg_ident not in seen_codec_message_idents:
-                    codec_bus_messages[bus].append(
-                        codec_message_entry(bus, message.name, message)
-                    )
-                    seen_codec_message_idents.add(msg_ident)
-    forward_routes = []
-    for node in nodes:
-        for route in node.forwarding_routes:
-            source = route["source_bus"]
-            destination = route["dest_bus"]
-            bridged_ids = []
-            if route["policy"] == "bridged":
-                bridged_ids = sorted(
-                    {
-                        can_bus_defs[source].messages[name].id
-                        for name in route["bridged_messages"]
-                    }
-                )
-            forward_routes.append(
-                {
-                    "source_variant": rust_pascal(source),
-                    "dest_variant": rust_pascal(destination),
-                    "policy": route["policy"],
-                    "bridged_ids": bridged_ids,
-                }
             )
-    return {
-        "bus_order": bus_order,
-        "bus_messages": bus_messages,
-        "tx_bus_messages": tx_bus_messages,
-        "codec_bus_messages": codec_bus_messages,
-        "frame_decoders": frame_decoders,
-        "extern_getters": extern_getters,
-        "discrete_enums": discrete_enums,
-        "forward_routes": forward_routes,
-        "can_bus_defs": can_bus_defs,
-    }
+
+        return TemplateContext(
+            "template.dbc.mako",
+            dict(
+                nodes=" ".join(name.upper() for name in bus.nodes),
+                description=bus.description,
+                messages=messages,
+                value_tables=[
+                    (value.name, value.repr_for_dbc()) for _, value in discrete_values
+                ],
+                node_comments=[
+                    (name.upper(), node.description) for name, node in bus.nodes.items()
+                ],
+                message_comments=[
+                    (message.arbitration_id, message.description)
+                    for message in bus.messages.values()
+                ],
+                signal_comments=[
+                    (signal.message.arbitration_id, name, signal.description)
+                    for name, signal in bus.signals.items()
+                ],
+                cycle_times=[
+                    message.cycle_time_ms for message in bus.messages.values()
+                ],
+                signal_values=[
+                    (
+                        signal.message.arbitration_id,
+                        name,
+                        signal.discrete_values.repr_for_dbc(),
+                    )
+                    for name, signal in bus.signals.items()
+                    if signal.discrete_values is not None
+                ],
+            ),
+        )

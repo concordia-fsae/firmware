@@ -2,34 +2,27 @@
  * rust_decode_generated.rs
  * Generated Rust receive decoders and store accessors.
  */
-<%!
-from codegen import rust_pascal
-%>\
 use core::ffi::c_int;
 
 use super::*;
 use crate::yamcan::{FrameDecodeError, raw_mask};
 
 unsafe extern "C" {
-%for decoder, fields in frame_decoders.items():
-  %if any(field["enum_type"] for field in fields):
-    fn ${decoder}(payload: *const u8, len: u8, ${", ".join(f"field{i}: *mut {f['raw_type']}" for i, f in enumerate(fields))}) -> bool;
-  %else:
-    fn ${decoder}(payload: *const u8, len: u8${f", values: *mut {decoder}_Values" if fields else ""}) -> bool;
-  %endif
+%for decoder in frame_decoders:
+    fn ${decoder.symbol}(payload: *const u8, len: u8${decoder.args}) -> bool;
 %endfor
-%for getter in extern_getters.values():
-    fn ${getter["symbol"]}(val: *mut ${getter["rust_type"]}${', node_id: u8' if getter["duplicate"] else ''}) -> c_int;
+%for getter in extern_getters:
+    fn ${getter.symbol}(val: *mut ${getter.rust_type}${getter.node_arg}) -> c_int;
 %endfor
 }
 
-%for decoder, fields in frame_decoders.items():
-  %if fields:
+%for decoder in frame_decoders:
+  %if decoder.fields:
 #[repr(C)]
 #[derive(Default)]
-struct ${decoder}_Values {
-    %for i, field in enumerate(fields):
-    field${i}: ${field["raw_type"]},
+struct ${decoder.symbol}_Values {
+    %for name, ty in decoder.fields:
+    ${name}: ${ty},
     %endfor
 }
   %endif
@@ -42,8 +35,8 @@ struct ${decoder}_Values {
 impl ${signal["struct_ident"]} {
     pub fn from_store() -> Self {
         let mut raw = Default::default();
-        unsafe { ${signal["getter"]}(&mut raw${', ' + str(signal["node_id"]) + 'u8' if signal["node_id"] is not None else ''}); }
-        Self(${signal["enum_type"] + "::from_raw(raw)" if signal["enum_type"] else "raw"})
+        unsafe { ${signal["getter"]}(&mut raw${signal["store_index"]}); }
+        Self(${signal["store_value"]})
     }
 }
     %endfor
@@ -52,7 +45,7 @@ impl TryFrom${"<"}&RxFrame> for ${message["struct_ident"]} {
     type Error = FrameDecodeError;
 
     fn try_from(message: &RxFrame) -> Result<Self, Self::Error> {
-        if message.remote || message.error || message.bus != Bus::${rust_pascal(bus)} || message.arbitration_id != Self::ID {
+        if message.remote || message.error || message.bus != Bus::${bus_variants[bus]} || message.arbitration_id != Self::ID {
             return Err(FrameDecodeError::MessageType);
         }
         if message.dlc < Self::LEN || message.dlc > 8 {
@@ -62,16 +55,12 @@ impl TryFrom${"<"}&RxFrame> for ${message["struct_ident"]} {
         let mut values = ${message["decoder"]}_Values::default();
         %endif
         // The C codec reads at most eight bytes and writes only this frame's fields.
-<%
-    fields = message["signals"]
-    output_args = "".join(f", &mut values.field{i}" for i in range(len(fields))) if any(f["enum_type"] for f in fields) else (", &mut values" if fields else "")
-%>\
-        if !unsafe { ${message["decoder"]}(message.data.as_ptr(), message.dlc${output_args}) } {
+        if !unsafe { ${message["decoder"]}(message.data.as_ptr(), message.dlc${message["output_args"]}) } {
             return Err(FrameDecodeError::Checksum);
         }
         Ok(Self {
-            %for i, signal in enumerate(message["signals"]):
-            ${signal["method_name"]}: ${signal["enum_type"] + "::from_raw(values.field" + str(i) + ")" if signal["enum_type"] else "values.field" + str(i)},
+            %for signal in message["signals"]:
+            ${signal["method_name"]}: ${signal["decode_value"]},
             %endfor
         })
     }
@@ -84,7 +73,7 @@ impl From<RxFrame> for RxMessage {
         match (frame.bus, frame.arbitration_id) {
 %for bus, messages in bus_messages.items():
   %for msg in messages:
-            (Bus::${rust_pascal(bus)}, ${msg["struct_ident"]}::ID) =>
+            (Bus::${bus_variants[bus]}, ${msg["struct_ident"]}::ID) =>
                 match ${msg["struct_ident"]}::try_from(&frame) {
                     Ok(values) => Self::${msg["struct_ident"]}(values, frame),
                     Err(_) => Self::Unhandled(frame),

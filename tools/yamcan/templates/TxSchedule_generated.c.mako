@@ -21,7 +21,7 @@
  *                  I N J E C T E D   M E S S A G E S
  ******************************************************************************/
 \
-%if any(msg.injected_tx for node in nodes for msg in node.messages.values()):
+%if has_injection:
 enum {
     CANTX_INJECT_EMPTY,
     CANTX_INJECT_WRITING,
@@ -48,39 +48,27 @@ static bool inject_payload(CANTX_injectedMessage_S *slot, const CAN_data_T *data
 }
 %endif
 
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for msg in node.messages.values():
-      %if bus in msg.source_buses and msg.injected_tx:
-static CANTX_injectedMessage_S CANTX_inject_${bus.upper()}_${msg.name}_state;
+%for message in injected:
+static CANTX_injectedMessage_S ${message["injection"]};
 
-bool CANTX_isInjectionPending_${bus.upper()}_${msg.name}(void)
+bool CANTX_isInjectionPending_${message["prefix"]}(void)
 {
-    return __atomic_load_n(&CANTX_inject_${bus.upper()}_${msg.name}_state.state, __ATOMIC_ACQUIRE) != CANTX_INJECT_EMPTY;
+    return __atomic_load_n(&${message["injection"]}.state, __ATOMIC_ACQUIRE) != CANTX_INJECT_EMPTY;
 }
-      %endif
-    %endfor
-  %endfor
 %endfor
 bool CANTX_inject(const CAN_frame_S *message)
 {
-%if any(msg.injected_tx for node in nodes for msg in node.messages.values()):
+%if has_injection:
     if (message->rtr)
     {
         return false;
     }
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for msg in node.messages.values():
-      %if bus in msg.source_buses and msg.injected_tx:
-    if (message->bus == CAN_BUS_${bus.upper()} && message->id == CAN_${bus.upper()}_${msg.tx_id_name()}_ID &&
-        message->len == ${msg.length_bytes}U)
+%for message in injected:
+    if (message->bus == CAN_BUS_${message["bus"]} && message->id == ${message["id_macro"]} &&
+        message->len == ${message["length"]}U)
     {
-        return inject_payload(&CANTX_inject_${bus.upper()}_${msg.name}_state, &message->data);
+        return inject_payload(&${message["injection"]}, &message->data);
     }
-      %endif
-    %endfor
-  %endfor
 %endfor
 %else:
     (void)message;
@@ -88,41 +76,36 @@ bool CANTX_inject(const CAN_frame_S *message)
     return false;
 }
 
-%for node in nodes:
-  %for msg in node.scheduled_forwarded_messages():
-<%
-    bus = msg.origin_bus.upper()
-%>\
-static bool YAMCAN_forward_${bus}_${msg.name}(CAN_data_T *message, uint8_t counter)
+%for bus, name in forwarded:
+static bool YAMCAN_forward_${bus}_${name}(CAN_data_T *message, uint8_t counter)
 {
     (void)counter;
-    if (!CANRX_get_bridgeWaiting(${bus}, ${msg.name}))
+    if (!CANRX_get_bridgeWaiting(${bus}, ${name}))
     {
         return false;
     }
 
     uint32_t irq = YAMCAN_PREEMPT_DISABLE();
     // The TX scheduler is the sole consumer. RX can only publish a newer frame.
-    *message = *CANRX_get_rawMessage(${bus}, ${msg.name});
-    CANRX_set_bridgeWaiting(${bus}, ${msg.name}, false);
+    *message = *CANRX_get_rawMessage(${bus}, ${name});
+    CANRX_set_bridgeWaiting(${bus}, ${name}, false);
     YAMCAN_PREEMPT_ENABLE(irq);
     return true;
 }
 
-  %endfor
+%endfor
 static void retry_forward(CAN_bus_E bus, uint32_t id)
 {
     // RX retains the latest raw frame. Re-arm its slot without overwriting it.
-    %for dest in node.on_buses:
-<% forwarded = [msg for msg in node.scheduled_forwarded_messages() if dest in msg.source_buses] %>\
-      %if forwarded:
-    if (bus == CAN_BUS_${dest.upper()})
+    %for dest in tx_buses:
+      %if dest["retry"]:
+    if (bus == CAN_BUS_${dest["name"]})
     {
         switch (id)
         {
-        %for msg in forwarded:
-        case CAN_${dest.upper()}_${msg.tx_id_name()}_ID:
-            CANRX_set_bridgeWaiting(${msg.origin_bus.upper()}, ${msg.name}, true);
+        %for message in dest["retry"]:
+        case ${message["id_macro"]}:
+            CANRX_set_bridgeWaiting(${message["origin"]}, ${message["name"]}, true);
             break;
         %endfor
         default:
@@ -134,27 +117,23 @@ static void retry_forward(CAN_bus_E bus, uint32_t id)
     (void)bus;
     (void)id;
 }
-%endfor
 
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for cycle_time, msgs in node.messages_by_cycle_time().items():
-      %for msg in msgs:
-        %if bus in msg.source_buses and not msg.from_bridge:
-<%make_packfn(bus, msg)%>\
-        %endif
-      %endfor
-<%make_packtable(bus, msgs, cycle_time)%>\
+%for bus in tx_buses:
+  %for table in bus["tables"]:
+    %for message in table["packers"]:
+${make_packfn(message)}\
     %endfor
+${make_packtable(table)}\
   %endfor
-  %for bus in node.on_buses:
+%endfor
+%for bus in tx_buses:
 
-static busTable_S ${bus.upper()}_table[] = {
-    %for cycle_time, msgs in node.messages_by_cycle_time().items():
+static busTable_S ${bus["name"]}_table[] = {
+    %for table in bus["tables"]:
     {
-        .packTable = ${bus.upper()}_packTable_${cycle_time}ms,
-        .packTableLength = COUNTOF(${bus.upper()}_packTable_${cycle_time}ms),
-        .period = ${cycle_time}U,
+        .packTable = ${table["name"]},
+        .packTableLength = COUNTOF(${table["name"]}),
+        .period = ${table["period"]}U,
         .counter = 0U,
         .index = 0U,
         .lastTimestamp = 0U,
@@ -164,30 +143,23 @@ static busTable_S ${bus.upper()}_table[] = {
   %endfor
 
 static const canTable_S CAN_table[CAN_BUS_COUNT] = {
-  %for bus in node.on_buses:
-    [CAN_BUS_${bus.upper()}] = {
-        .busTable = ${bus.upper()}_table,
-        .busTableLength = COUNTOF(${bus.upper()}_table),
+  %for bus in tx_buses:
+    [CAN_BUS_${bus["name"]}] = {
+        .busTable = ${bus["name"]}_table,
+        .busTableLength = COUNTOF(${bus["name"]}_table),
     },
   %endfor
 };
-%endfor
 
 // Only the scheduler consumes injected commands. Producers may publish again
 // once the transport accepts the pending payload.
 static void accept_injection(CAN_bus_E bus, uint32_t id)
 {
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for msg in node.messages.values():
-      %if bus in msg.source_buses and msg.injected_tx:
-    if (bus == CAN_BUS_${bus.upper()} && id == CAN_${bus.upper()}_${msg.tx_id_name()}_ID)
+%for message in injected:
+    if (bus == CAN_BUS_${message["bus"]} && id == ${message["id_macro"]})
     {
-        __atomic_store_n(&CANTX_inject_${bus.upper()}_${msg.name}_state.state, CANTX_INJECT_EMPTY, __ATOMIC_RELEASE);
+        __atomic_store_n(&${message["injection"]}.state, CANTX_INJECT_EMPTY, __ATOMIC_RELEASE);
     }
-      %endif
-    %endfor
-  %endfor
 %endfor
     (void)bus;
     (void)id;
@@ -205,14 +177,8 @@ void CANTX_init(uint32_t now_ms)
             table->lastTimestamp = now_ms;
         }
     }
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for msg in node.messages.values():
-      %if bus in msg.source_buses and msg.injected_tx:
-    __atomic_store_n(&CANTX_inject_${bus.upper()}_${msg.name}_state.state, CANTX_INJECT_EMPTY, __ATOMIC_RELEASE);
-      %endif
-    %endfor
-  %endfor
+%for message in injected:
+    __atomic_store_n(&${message["injection"]}.state, CANTX_INJECT_EMPTY, __ATOMIC_RELEASE);
 %endfor
 }
 

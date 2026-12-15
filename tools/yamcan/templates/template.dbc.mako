@@ -1,38 +1,40 @@
-<%namespace file="dbc_functions.mako" import = "*"/>
+
 <%include file="dbc_header.dbc"/>
 BS_:
 
-BU_: ${" ".join([node.upper() for node in bus.nodes])}\
+BU_: ${nodes}
 
-<%
-  for _, discrete_value in bus.DISC:
-    make_val_table(discrete_value)
-%>
-<%
-  for message in messages:
-    make_message(message)
-%>
+%for name, values in value_tables:
+VAL_TABLE_ ${name} ${values};
+%endfor
 
-CM_ "${bus.description}";
-<%
-  for name, node in bus.nodes.items():
-    make_comment(name.upper(), node, "BU_")
-%>
-<%
-  for name, message in bus.messages.items():
-    make_comment(message.id, message, "BO_")
-%>
-<%
-  for name, signal in bus.signals.items():
-    make_comment(f"{signal.message_ref.id} {name}", signal, "SG_")
-%>
-<%
-  for _, message in bus.messages.items():
-    make_cycle_time(message)
-%>
-<%
-  for _, signal in bus.signals.items():
-    if not signal.discrete_values is None:
-      make_signal_type(signal)
-%>
+%for message in messages:
+BO_ ${message["id"]} ${message["name"]}: ${message["length"]} ${message["sender"]}
+  %for signal in message["signals"]:
+   SG_ ${signal["name"]} : ${signal["start"]}|${signal["width"]}@${signal["endian"]}${signal["sign"]} (${signal["scale"]},${signal["offset"]}) [${signal["minimum"]}|${signal["maximum"]}] "${signal["unit"]}" ${signal["receivers"]}
+  %endfor
+
+%endfor
+
+CM_ "${description}";
+
+%for name, comment in node_comments:
+CM_ BU_ ${name} "${comment}";
+%endfor
+
+%for id, comment in message_comments:
+CM_ BO_ ${id} "${comment}";
+%endfor
+
+%for id, name, comment in signal_comments:
+CM_ SG_ ${id} ${name} "${comment}";
+%endfor
+
+%for cycle_time in cycle_times:
+
+%endfor
+
+%for id, name, values in signal_values:
+VAL_ ${id} ${name} ${values};
+%endfor
 
