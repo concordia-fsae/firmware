@@ -4,7 +4,8 @@ import ctypes
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum, IntEnum, auto
-from functools import cache
+from functools import cache, cached_property
+from types import ModuleType
 
 from rig.datapath import DataPath
 from rig.time import RunUntilTimeout, duration_to_ns
@@ -28,12 +29,6 @@ def can_datapath_bus(path: DataPath) -> object:
         raise ValueError(f"datapath {path!r} is not a CAN bus datapath")
     return path.parts[2]
 
-
-SIGNAL_KIND_NAMES = {
-    0: "Numeric",
-    1: "Boolean",
-    2: "Enum",
-}
 
 _COMPARE_EQ = 0
 _COMPARE_GT = 1
@@ -222,26 +217,43 @@ class CanEnumValueDescriptor:
     raw: int
 
 
-class _CanMessageDescriptorAbi(ctypes.Structure):
-    _fields_ = [
-        ("bus", ctypes.c_uint8),
-        ("id", ctypes.c_uint32),
-        ("len", ctypes.c_uint8),
-    ]
+@dataclass(frozen=True)
+class CanNetworkMetadata:
+    """Descriptor records for a simulated node’s Yamcan network."""
 
+    buses: tuple[CanBusDescriptor, ...]
+    messages: tuple[CanMessageDescriptor, ...]
+    tx_messages: tuple[CanMessageDescriptor, ...]
+    signals: tuple[CanSignalDescriptor, ...]
+    tx_signals: tuple[CanSignalDescriptor, ...]
+    enum_values: tuple[CanEnumValueDescriptor, ...]
 
-class _CanSignalDescriptorAbi(ctypes.Structure):
-    _fields_ = [
-        ("bus", ctypes.c_uint8),
-        ("message_id", ctypes.c_uint32),
-        ("kind", ctypes.c_uint8),
-    ]
+    @classmethod
+    def from_module(cls, module: ModuleType) -> CanNetworkMetadata:
+        return cls(
+            buses=tuple(CanBusDescriptor(*row) for row in module.BUSES),
+            messages=tuple(CanMessageDescriptor(*row) for row in module.RX_MESSAGES),
+            tx_messages=tuple(CanMessageDescriptor(*row) for row in module.TX_MESSAGES),
+            signals=tuple(CanSignalDescriptor(*row) for row in module.RX_SIGNALS),
+            tx_signals=tuple(CanSignalDescriptor(*row) for row in module.TX_SIGNALS),
+            enum_values=tuple(
+                CanEnumValueDescriptor(*row) for row in module.ENUM_VALUES
+            ),
+        )
 
-
-class _CanEnumValueDescriptorAbi(ctypes.Structure):
-    _fields_ = [
-        ("raw", ctypes.c_int),
-    ]
+    @cached_property
+    def enums(self) -> CanEnumNamespace:
+        values_by_enum: dict[str, dict[str, int]] = {}
+        for value in self.enum_values:
+            members = values_by_enum.setdefault(value.enum_name, {})
+            members[python_enum_member(value.label)] = value.raw
+            members[python_enum_attr_member(value.label)] = value.raw
+        return CanEnumNamespace(
+            {
+                name: IntEnum(python_enum_class_name(name), values)
+                for name, values in values_by_enum.items()
+            }
+        )
 
 
 class CanSignalValue(ctypes.Structure):

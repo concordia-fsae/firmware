@@ -30,12 +30,6 @@ filegroup(
     visibility = ["PUBLIC"],
 )
 
-export_file(
-    name = "gen-python-model",
-    src = "python/gen_python_model.py",
-    visibility = ["PUBLIC"],
-)
-
 rust_test(
     name = "runtime_unit",
     crate = "rig_runtime",

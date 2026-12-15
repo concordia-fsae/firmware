@@ -3,10 +3,8 @@ load("//sim/bindings:defs.bzl", "rig_embedded_controller_model")
 
 rig_embedded_controller_model(
     controller = "vcpdu",
-    class_name = "VcpduModel",
     component = "//components/vc/pdu",
     platform_variants = VCPDU_PLATFORM_VARIANTS,
-    model_target = "//sim/models/controllers/vcpdu",
     python_srcs = [
         "__init__.py",
         "extensions.py",
@@ -46,7 +44,6 @@ rig_embedded_controller_model(
         "drv_currentSense_spec",
     ],
     enum_headers = [
-        "YamcanNetwork.h",
         "HW_gpio_componentSpecific.h",
         "HW_spi.h",
         "HW_tim.h",
@@ -66,9 +63,6 @@ rig_embedded_controller_model(
         "HW_spi_device_E:SpiDevice:HW_SPI_DEV_::upper",
         "HW_TIM_port_E:TimerPort:HW_TIM_PORT_::upper",
         "HW_TIM_channel_E:TimerChannel:HW_TIM_CHANNEL_::upper",
-    ],
-    enum_rust_enums = [
-        "FmFault:Fault:Vcpdu:Fault:camel",
     ],
     model_rust_modules = {
         "asm330": "//sim/models/components/asm330:rust.rs",

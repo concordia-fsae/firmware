@@ -8,22 +8,16 @@ from enum import IntEnum
 
 from rig.artifacts import buck_output, load_shared_library, repo_root
 from sim.bindings.firmware.can.can import (
-    SIGNAL_KIND_NAMES,
     CanBusDescriptor,
     CanEnumNamespace,
     CanEnumValueDescriptor,
     CanSignalValue,
     CanEvent,
     CanMessageDescriptor,
+    CanNetworkMetadata,
     CanPacket,
     CanSignalDescriptor,
-    _CanEnumValueDescriptorAbi,
-    _CanMessageDescriptorAbi,
-    _CanSignalDescriptorAbi,
     CanInterface,
-    python_enum_attr_member,
-    python_enum_class_name,
-    python_enum_member,
 )
 from .cluster import ClusterCanComms
 from rig.datapath import DataPath, DataPathKey, datapath_key
@@ -54,7 +48,6 @@ from sim.bindings.firmware.timer.timer import (
 from rig.time import duration_to_ns
 
 
-_CAN_METADATA_CACHE: dict[str, dict[str, object]] = {}
 _CAN_INDEX_CACHE: dict[str, dict[str, object]] = {}
 
 
@@ -62,6 +55,7 @@ class FirmwareNodeRig(ModelRig):
     """ctypes-backed fixture for a Buck-built simulated node."""
 
     has_can = True
+    _can_metadata: CanNetworkMetadata
     buck_target: str
     env_var: str
     symbol_prefix: str
@@ -78,7 +72,6 @@ class FirmwareNodeRig(ModelRig):
         self._root = repo_root()
         self.library_path = self._resolve_library_path(library_path)
         self._lib = load_shared_library(self.library_path)
-        self._can_metadata: dict[str, object] | None = None
         self._can_indexes: dict[str, object] | None = None
         self._scalar_sink_abis: dict[DataPathKey, tuple[int, int, float, int]] = {}
         self._scalar_state_sink_abis: dict[
@@ -307,31 +300,31 @@ class FirmwareNodeRig(ModelRig):
 
     @property
     def _can_buses(self) -> tuple[CanBusDescriptor, ...]:
-        return self._load_can_metadata()["buses"]  # type: ignore[return-value]
+        return self._can_metadata.buses
 
     @property
     def _can_messages(self) -> tuple[CanMessageDescriptor, ...]:
-        return self._load_can_metadata()["messages"]  # type: ignore[return-value]
+        return self._can_metadata.messages
 
     @property
     def _can_tx_messages(self) -> tuple[CanMessageDescriptor, ...]:
-        return self._load_can_metadata()["tx_messages"]  # type: ignore[return-value]
+        return self._can_metadata.tx_messages
 
     @property
     def _can_signals(self) -> tuple[CanSignalDescriptor, ...]:
-        return self._load_can_metadata()["signals"]  # type: ignore[return-value]
+        return self._can_metadata.signals
 
     @property
     def _can_tx_signals(self) -> tuple[CanSignalDescriptor, ...]:
-        return self._load_can_metadata()["tx_signals"]  # type: ignore[return-value]
+        return self._can_metadata.tx_signals
 
     @property
     def _can_enum_values(self) -> tuple[CanEnumValueDescriptor, ...]:
-        return self._load_can_metadata()["enum_values"]  # type: ignore[return-value]
+        return self._can_metadata.enum_values
 
     @property
     def _can_enums(self) -> CanEnumNamespace:
-        return self._load_can_metadata()["enums"]  # type: ignore[return-value]
+        return self._can_metadata.enums
 
     @property
     def _can_rx_messages_by_key(
@@ -623,7 +616,6 @@ class FirmwareNodeRig(ModelRig):
     def _configure_abi(self) -> None:
         if self.has_can:
             self._bind_can_codec()
-            self._bind_can_codegen()
 
     def _configure_datapaths(self) -> None:
         for path in self._model_datapaths():
@@ -1010,172 +1002,6 @@ class FirmwareNodeRig(ModelRig):
             ctypes.c_uint32,
         )
 
-    def _bind_can_codegen(self) -> None:
-        prefix = "rig_model_can_codegen_"
-        self._can_codegen_bus_count = self._bind_symbol(
-            prefix + "bus_count", restype=ctypes.c_uint8
-        )
-        self._can_codegen_bus_name = self._bind_symbol(
-            prefix + "bus_name",
-            [ctypes.c_uint8, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-        self._can_codegen_message_count = self._bind_symbol(
-            prefix + "message_count", restype=ctypes.c_uint32
-        )
-        self._can_codegen_message_descriptor = self._bind_symbol(
-            prefix + "message_descriptor",
-            [ctypes.c_uint32, ctypes.POINTER(_CanMessageDescriptorAbi)],
-            ctypes.c_bool,
-        )
-        self._can_codegen_message_name = self._bind_symbol(
-            prefix + "message_name",
-            [ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-        self._can_codegen_tx_message_count = self._bind_symbol(
-            prefix + "tx_message_count", restype=ctypes.c_uint32
-        )
-        self._can_codegen_tx_message_descriptor = self._bind_symbol(
-            prefix + "tx_message_descriptor",
-            [ctypes.c_uint32, ctypes.POINTER(_CanMessageDescriptorAbi)],
-            ctypes.c_bool,
-        )
-        self._can_codegen_tx_message_name = self._bind_symbol(
-            prefix + "tx_message_name",
-            [ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-        self._can_codegen_signal_count = self._bind_symbol(
-            prefix + "signal_count", restype=ctypes.c_uint32
-        )
-        self._can_codegen_signal_descriptor = self._bind_symbol(
-            prefix + "signal_descriptor",
-            [ctypes.c_uint32, ctypes.POINTER(_CanSignalDescriptorAbi)],
-            ctypes.c_bool,
-        )
-        self._can_codegen_signal_message_name = self._bind_symbol(
-            prefix + "signal_message_name",
-            [ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-        self._can_codegen_signal_name = self._bind_symbol(
-            prefix + "signal_name",
-            [ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-        self._can_codegen_signal_unit = self._bind_symbol(
-            prefix + "signal_unit",
-            [ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-        self._can_codegen_signal_enum_name = self._bind_symbol(
-            prefix + "signal_enum_name",
-            [ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-        self._can_codegen_tx_signal_count = self._bind_symbol(
-            prefix + "tx_signal_count", restype=ctypes.c_uint32
-        )
-        self._can_codegen_tx_signal_descriptor = self._bind_symbol(
-            prefix + "tx_signal_descriptor",
-            [ctypes.c_uint32, ctypes.POINTER(_CanSignalDescriptorAbi)],
-            ctypes.c_bool,
-        )
-        self._can_codegen_tx_signal_message_name = self._bind_symbol(
-            prefix + "tx_signal_message_name",
-            [ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-        self._can_codegen_tx_signal_name = self._bind_symbol(
-            prefix + "tx_signal_name",
-            [ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-        self._can_codegen_tx_signal_unit = self._bind_symbol(
-            prefix + "tx_signal_unit",
-            [ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-        self._can_codegen_tx_signal_enum_name = self._bind_symbol(
-            prefix + "tx_signal_enum_name",
-            [ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-        self._can_codegen_enum_value_count = self._bind_symbol(
-            prefix + "enum_value_count", restype=ctypes.c_uint32
-        )
-        self._can_codegen_enum_value_descriptor = self._bind_symbol(
-            prefix + "enum_value_descriptor",
-            [ctypes.c_uint32, ctypes.POINTER(_CanEnumValueDescriptorAbi)],
-            ctypes.c_bool,
-        )
-        self._can_codegen_enum_value_enum_name = self._bind_symbol(
-            prefix + "enum_value_enum_name",
-            [ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-        self._can_codegen_enum_value_label = self._bind_symbol(
-            prefix + "enum_value_label",
-            [ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t],
-            ctypes.c_bool,
-        )
-
-    def _load_can_metadata(self) -> dict[str, object]:
-        if self._can_metadata is not None:
-            return self._can_metadata
-        cache_key = str(self.library_path)
-        cached = _CAN_METADATA_CACHE.get(cache_key)
-        if cached is not None:
-            self._can_metadata = cached
-            return cached
-
-        buses = tuple(
-            CanBusDescriptor(
-                index, self._read_codegen_string(self._can_codegen_bus_name, index)
-            )
-            for index in range(int(self._can_codegen_bus_count()))
-        )
-        metadata = {
-            "buses": buses,
-            "messages": self._read_can_messages(
-                self._can_codegen_message_count,
-                self._can_codegen_message_descriptor,
-                self._can_codegen_message_name,
-                buses,
-            ),
-            "tx_messages": self._read_can_messages(
-                self._can_codegen_tx_message_count,
-                self._can_codegen_tx_message_descriptor,
-                self._can_codegen_tx_message_name,
-                buses,
-            ),
-            "signals": self._read_can_signals(
-                self._can_codegen_signal_count,
-                self._can_codegen_signal_descriptor,
-                self._can_codegen_signal_message_name,
-                self._can_codegen_signal_name,
-                self._can_codegen_signal_unit,
-                self._can_codegen_signal_enum_name,
-                buses,
-            ),
-            "tx_signals": self._read_can_signals(
-                self._can_codegen_tx_signal_count,
-                self._can_codegen_tx_signal_descriptor,
-                self._can_codegen_tx_signal_message_name,
-                self._can_codegen_tx_signal_name,
-                self._can_codegen_tx_signal_unit,
-                self._can_codegen_tx_signal_enum_name,
-                buses,
-            ),
-        }
-        enum_values = self._read_can_enum_values()
-        metadata["enum_values"] = enum_values
-        metadata["enums"] = self._build_can_enums(enum_values)
-        _CAN_METADATA_CACHE[cache_key] = metadata
-        self._can_metadata = metadata
-        return metadata
-
     def _load_can_indexes(self) -> dict[str, object]:
         if self._can_indexes is not None:
             return self._can_indexes
@@ -1238,100 +1064,6 @@ class FirmwareNodeRig(ModelRig):
         _CAN_INDEX_CACHE[cache_key] = self._can_indexes
         return self._can_indexes
 
-    def _read_can_messages(
-        self,
-        count_fn,
-        descriptor_fn,
-        name_fn,
-        buses: tuple[CanBusDescriptor, ...],
-    ) -> tuple[CanMessageDescriptor, ...]:
-        messages = []
-        for index in range(int(count_fn())):
-            descriptor = _CanMessageDescriptorAbi()
-            if not descriptor_fn(ctypes.c_uint32(index), ctypes.byref(descriptor)):
-                raise RuntimeError(f"failed to read CAN message descriptor {index}")
-            messages.append(
-                CanMessageDescriptor(
-                    bus=int(descriptor.bus),
-                    bus_name=buses[int(descriptor.bus)].name,
-                    name=self._read_codegen_string(name_fn, index),
-                    id=int(descriptor.id),
-                    len=int(descriptor.len),
-                )
-            )
-        return tuple(messages)
-
-    def _read_can_signals(
-        self,
-        count_fn,
-        descriptor_fn,
-        message_name_fn,
-        signal_name_fn,
-        unit_fn,
-        enum_name_fn,
-        buses: tuple[CanBusDescriptor, ...],
-    ) -> tuple[CanSignalDescriptor, ...]:
-        signals = []
-        for index in range(int(count_fn())):
-            descriptor = _CanSignalDescriptorAbi()
-            if not descriptor_fn(ctypes.c_uint32(index), ctypes.byref(descriptor)):
-                raise RuntimeError(f"failed to read CAN signal descriptor {index}")
-            unit = self._read_codegen_string(unit_fn, index)
-            enum_name = self._read_codegen_string(enum_name_fn, index)
-            signals.append(
-                CanSignalDescriptor(
-                    index=int(index),
-                    bus=int(descriptor.bus),
-                    bus_name=buses[int(descriptor.bus)].name,
-                    message_name=self._read_codegen_string(message_name_fn, index),
-                    message_id=int(descriptor.message_id),
-                    signal_name=self._read_codegen_string(signal_name_fn, index),
-                    unit=unit or None,
-                    kind=SIGNAL_KIND_NAMES.get(
-                        int(descriptor.kind), f"Unknown({int(descriptor.kind)})"
-                    ),
-                    enum_name=enum_name or None,
-                )
-            )
-        return tuple(signals)
-
-    def _read_can_enum_values(self) -> tuple[CanEnumValueDescriptor, ...]:
-        enum_values = []
-        for index in range(int(self._can_codegen_enum_value_count())):
-            descriptor = _CanEnumValueDescriptorAbi()
-            if not self._can_codegen_enum_value_descriptor(
-                ctypes.c_uint32(index), ctypes.byref(descriptor)
-            ):
-                raise RuntimeError(f"failed to read CAN enum value descriptor {index}")
-            enum_values.append(
-                CanEnumValueDescriptor(
-                    enum_name=self._read_codegen_string(
-                        self._can_codegen_enum_value_enum_name, index
-                    ),
-                    label=self._read_codegen_string(
-                        self._can_codegen_enum_value_label, index
-                    ),
-                    raw=int(descriptor.raw),
-                )
-            )
-        return tuple(enum_values)
-
-    def _build_can_enums(
-        self,
-        enum_values: tuple[CanEnumValueDescriptor, ...],
-    ) -> CanEnumNamespace:
-        values_by_enum: dict[str, dict[str, int]] = {}
-        for enum_value in enum_values:
-            members = values_by_enum.setdefault(enum_value.enum_name, {})
-            members[python_enum_member(enum_value.label)] = enum_value.raw
-            members[python_enum_attr_member(enum_value.label)] = enum_value.raw
-        return CanEnumNamespace(
-            {
-                enum_name: IntEnum(python_enum_class_name(enum_name), values)
-                for enum_name, values in values_by_enum.items()
-            }
-        )
-
     def _signals_for_message(self, message: CanMessageDescriptor) -> tuple[str, ...]:
         signals = self._signals_by_message.get(
             (message.bus, message.id, message.name), ()
@@ -1366,10 +1098,3 @@ class FirmwareNodeRig(ModelRig):
 
     def _signal_kind(self, signal_name: str) -> str | None:
         return self._signal_kinds.get(signal_name)
-
-    def _read_codegen_string(self, symbol, index: int) -> str:
-        for size in (256, 1024, 4096):
-            buffer = ctypes.create_string_buffer(size)
-            if symbol(index, buffer, ctypes.c_size_t(size)):
-                return buffer.value.decode()
-        raise RuntimeError(f"failed to read generated CAN string {index}")

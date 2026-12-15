@@ -165,6 +165,7 @@ def add_platform_sil_bundle_targets(
         network_dep = "//network:network",
         node = app_name,
         rust_wrapper = True,
+        python_bindings = True,
         visibility = visibility,
     )
 

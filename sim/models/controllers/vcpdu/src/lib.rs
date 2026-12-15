@@ -118,8 +118,4 @@ pub extern "C" fn vcpdu_sim_get_vn9008_cs_amps_per_volt(channel: i32) -> f32 {
     }
 }
 
-rig_yamcan_network!(
-    VCPDU_CAN_NETWORK,
-    rust_model_generated,
-    yamcan
-);
+rig_yamcan_network!(VCPDU_CAN_NETWORK, rust_model_generated);

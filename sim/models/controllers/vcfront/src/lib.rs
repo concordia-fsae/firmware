@@ -111,11 +111,7 @@ static VCFRONT: Mutex<NodeModel<Vcfront, RTController>> = Mutex::new(NodeModel::
 rig_model_abi!(VCFRONT, rig_runtime::node_abi);
 rig_model_fault_abi!();
 
-rig_yamcan_network!(
-    VCFRONT_CAN_NETWORK,
-    rust_model_generated,
-    yamcan
-);
+rig_yamcan_network!(VCFRONT_CAN_NETWORK, rust_model_generated);
 
 unsafe extern "C" {
     fn HAL_UART_ErrorCallback(handle: *mut bindings::UART_HandleTypeDef);

@@ -1,6 +1,8 @@
+from rig import load_generated_enums, load_generated_module
+from sim.bindings.firmware.can.can import CanNetworkMetadata
+from sim.bindings.firmware.runtime import FirmwareNodeRig
 from sim.bindings.firmware.spi import SpiInterface
 from sim.bindings.firmware.timer import TimerInterface
-from rig import extend_model_class, load_generated_enums, load_generated_module
 
 from .simple import VcpduSimpleModel
 
@@ -9,10 +11,10 @@ def _load_generated() -> None:
     if "VcpduModel" in globals():
         return
 
-    model = load_generated_module(
+    metadata = load_generated_module(
         "VCPDU_MODEL_PY",
         "//sim/models/controllers/vcpdu:vcpdu-py",
-        "vcpdu_generated_model",
+        "vcpdu_generated_metadata",
     )
     enums = _load_generated_enums()
     from .extensions import VcpduModelExtensions
@@ -34,7 +36,11 @@ def _load_generated() -> None:
     VcpduModelExtensions.Tps2hb16abOutput = enums.Tps2hb16abOutput
     VcpduModelExtensions.Vn9008Channel = enums.Vn9008Channel
 
-    class VcpduModel(extend_model_class(model.VcpduModel, VcpduModelExtensions)):
+    class VcpduModel(VcpduModelExtensions, FirmwareNodeRig):
+        buck_target = "//sim/models/controllers/vcpdu:sil-so"
+        env_var = "VCPDU_SIM_LIB"
+        symbol_prefix = "vcpdu_sim"
+        _can_metadata = CanNetworkMetadata.from_module(metadata)
         timer = TimerInterface(enums.TimerPort, enums.TimerChannel)
         spi = SpiInterface(enums.SpiDevice)
 

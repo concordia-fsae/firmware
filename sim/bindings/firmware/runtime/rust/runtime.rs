@@ -32,10 +32,7 @@ pub mod rt_controller {
     include!(env!("RIG_RUNTIME_RUST_RT_CONTROLLER_RS"));
 }
 
-pub use can::{
-    CanEnumValueDescriptor, CanEvent, CanMessageDescriptor, CanNetwork, CanPacket,
-    CanSignalDescriptor, CanSignalValue,
-};
+pub use can::{CanEvent, CanNetwork, CanPacket, CanSignalValue};
 pub use model::{NodeModel, NodeTarget};
 pub use rt_controller::{
     AppDesc, MAX_PERIODIC_TASKS, ModuleDesc, ModuleTask, PeriodicTask, RTController, Scheduler,

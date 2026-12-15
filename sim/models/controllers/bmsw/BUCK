@@ -20,15 +20,23 @@ export_file(
     visibility = ["//components/bms_worker/..."],
 )
 
+genrule(
+    name = "yamcan-metadata",
+    out = "yamcan",
+    cmd = "mkdir -p $OUT && " + " && ".join([
+        "cp $(location //components/bms_worker:sil-yamcan-node-{}[yamcan_metadata.py]) $OUT/{}.py".format(node, node)
+        for node in range(max(BMSW_NODE_COUNT_BY_PLATFORM.values()))
+    ]),
+)
+
 rig_embedded_controller_model(
     controller = "bmsw",
-    class_name = "BmswModel",
+    python_metadata = ":yamcan-metadata",
     component = "//components/bms_worker",
     platform_variants = [
         (PLATFORMS.CFR25, 0),
         (PLATFORMS.CFR26, 1),
     ],
-    model_target = "//sim/models/controllers/bmsw",
     python_srcs = [
         "__init__.py",
         "extensions.py",
@@ -57,6 +65,7 @@ rig_embedded_controller_model(
         "HW_spi_componentSpecific.h",
         "drv_inputAD_componentSpecific.h",
         "YamcanShared.h",
+        "YamcanNetwork.h",
     ],
     bindgen_types = [
         "drv_inputAD_channelAnalog_E",
@@ -67,7 +76,6 @@ rig_embedded_controller_model(
         "YamcanShared",
     ],
     enum_headers = [
-        "YamcanNetwork.h",
         "HW_gpio_componentSpecific.h",
         "HW_MAX14921.h",
         "drv_inputAD_componentSpecific.h",
@@ -81,9 +89,7 @@ rig_embedded_controller_model(
         "MAX_selectedCell_E:MaxSelectedCell:MAX_CELL::upper",
         "MAX_selectedTemp_E:MaxSelectedTemp:MAX_T::upper",
     ],
-    enum_rust_enums = [
-        "FmFault:Fault:Bmsw:Fault:camel",
-    ],
+    bindgen_vars = ["CAN_NODE_OFFSET", "g_yamcan"],
     bindgen_functions = [
         "Module_Init",
         "Module_1kHz_TSK",

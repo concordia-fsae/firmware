@@ -3,10 +3,8 @@ load("//sim/bindings:defs.bzl", "rig_embedded_controller_model")
 
 rig_embedded_controller_model(
     controller = "vcrear",
-    class_name = "VcrearModel",
     component = "//components/vc/rear",
     platform_variants = VCREAR_PLATFORM_VARIANTS,
-    model_target = "//sim/models/controllers/vcrear",
     python_srcs = [
         "__init__.py",
         "fixtures.py",
@@ -33,7 +31,6 @@ rig_embedded_controller_model(
         "YamcanShared",
     ],
     enum_headers = [
-        "YamcanNetwork.h",
         "HW_gpio_componentSpecific.h",
         "HW_tim.h",
         "drv_inputAD_componentSpecific.h",
@@ -45,9 +42,6 @@ rig_embedded_controller_model(
         "drv_outputAD_channelDigital_E:DigitalOutput:DRV_OUTPUTAD_DIGITAL_::upper",
         "HW_TIM_port_E:TimerPort:HW_TIM_PORT_::upper",
         "HW_TIM_channel_E:TimerChannel:HW_TIM_CHANNEL_::upper",
-    ],
-    enum_rust_enums = [
-        "FmFault:Fault:Vcrear:Fault:camel",
     ],
     model_rust_modules = {
         "drivetrain": "//sim/models/components/drivetrain:rust.rs",
