@@ -1,38 +1,27 @@
 from argparse import ArgumentParser, Namespace
-from os import makedirs, path
+from os import makedirs
 from pathlib import Path
 from typing import Iterator, Tuple
 import sys
 
-from mako.lookup import TemplateLookup
 import yaml
 
 from classes.Can import CanBus
 from c_codegen import CCodegen
 from codegen import Codegen
+from dbc_emit import render_dbc
 from can_network import ResolvedNetwork
 from network_loader import NetworkLoader
 from rust_codegen import RustCodegen
 
 
-def generate_dbcs(
-    mako_lookup: TemplateLookup, network: ResolvedNetwork, bus: CanBus, output_dir: Path
-):
-    dbc_dir = output_dir
-
-    context = Codegen.dbc_context(bus, network.discrete_values)
-    dbc = mako_lookup.get_template(context.name).render(**context.values)
-    if not isinstance(dbc, str):
-        print("Error when trying to render DBCs: Result of rendering was not a string")
-        return
-
-    makedirs(dbc_dir, exist_ok=True)
-    with open(dbc_dir.joinpath(f"{bus.name}.dbc"), "w") as dbc_handle:
-        dbc_handle.write(dbc)
+def generate_dbcs(network: ResolvedNetwork, bus: CanBus, output_dir: Path):
+    text = render_dbc(Codegen.dbc_context(bus, network.discrete_values))
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / f"{bus.name}.dbc").write_text(text, encoding="utf-8")
 
 
 def codegen(
-    mako_lookup: TemplateLookup,
     network: ResolvedNetwork,
     nodes: Iterator[Tuple[str, Path]],
     rust_codegen: bool = False,
@@ -42,23 +31,13 @@ def codegen(
             raise Exception(f"Error: Node not defined for node '{node_name}'")
 
         context = Codegen(network, node_name)
-        templates = list(CCodegen(context).templates(rust_codegen))
+        artifacts = list(CCodegen(context).artifacts(rust_codegen))
         if rust_codegen:
-            templates.extend(RustCodegen(context).templates())
+            artifacts.extend(RustCodegen(context).artifacts())
 
-        for template in templates:
-            rendered = mako_lookup.get_template(template.name).render(**template.values)
-            if not isinstance(rendered, str):
-                print(
-                    f"Error when trying to render '{template.name}': Result of rendering was not a string"
-                )
-                return
-
-            makedirs(output_dir, exist_ok=True)
-            with open(
-                output_dir.joinpath(template.name.removesuffix(".mako")), "w"
-            ) as fd:
-                fd.write(rendered)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        for artifact in artifacts:
+            (output_dir / artifact.name).write_text(artifact.text, encoding="utf-8")
 
 
 def parse_args() -> Namespace:
@@ -350,11 +329,6 @@ def main():
     """Main function"""
     # parse arguments
     args = parse_args()
-    lookup = TemplateLookup(
-        directories=[path.dirname(__file__) + "/templates"],
-        strict_undefined=True,
-    )
-
     if args.build:
         if args.definition_dir is None:
             raise ValueError("--build requires --data-dir")
@@ -386,10 +360,10 @@ def main():
             if (not args.dbc and not args.stats) or args.stats:
                 calculate_bus_load(bus, args.output_dir)
             if (not args.dbc and not args.stats) or args.dbc:
-                generate_dbcs(lookup, network, bus, args.output_dir)
+                generate_dbcs(network, bus, args.output_dir)
 
     if args.node:
-        codegen(lookup, network, zip(args.node, args.codegen_dir), args.rust_codegen)
+        codegen(network, zip(args.node, args.codegen_dir), args.rust_codegen)
 
 
 if __name__ == "__main__":

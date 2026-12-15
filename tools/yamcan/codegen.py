@@ -2,17 +2,50 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import TypedDict
 
 from classes.Can import CanBus, CanMessage, CanNode, CanSignal, DiscreteValues
 from can_network import ResolvedNetwork
 
 
 @dataclass(frozen=True, slots=True)
-class TemplateContext:
-    """Arguments passed to one Mako template."""
-
+class Artifact:
     name: str
-    values: Mapping[str, object]
+    text: str
+
+
+class DbcSignal(TypedDict):
+    name: str
+    start: int
+    width: int
+    endian: int
+    sign: str
+    scale: float
+    offset: float
+    minimum: float
+    maximum: float
+    unit: str
+    receivers: str
+
+
+class DbcMessage(TypedDict):
+    id: int
+    name: str
+    length: int
+    sender: str
+    signals: list[DbcSignal]
+
+
+class DbcContext(TypedDict):
+    nodes: str
+    description: str
+    messages: list[DbcMessage]
+    value_tables: list[tuple[str, str]]
+    node_comments: list[tuple[str, str]]
+    message_comments: list[tuple[int, str]]
+    signal_comments: list[tuple[int, str, str | None]]
+    message_count: int
+    signal_values: list[tuple[int, str, str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,17 +129,17 @@ class Codegen:
         self.routes = network.routes[node_name]
 
     @staticmethod
-    def dbc_context(bus: CanBus, discrete_values: DiscreteValues) -> TemplateContext:
-        messages = []
+    def dbc_context(bus: CanBus, discrete_values: DiscreteValues) -> DbcContext:
+        messages: list[DbcMessage] = []
         for message in bus.messages.values():
-            signals = []
+            signals: list[DbcSignal] = []
             for signal in message.signal_objs.values():
                 rep = signal.wire_field
                 start = rep.start_bit
                 if rep.endianness.value == 0:
                     start = 7 - (start % 8) + int(start / 7) * 8
                 signals.append(
-                    dict(
+                    DbcSignal(
                         name=signal.name,
                         start=start,
                         width=rep.bit_width,
@@ -124,7 +157,7 @@ class Codegen:
                     )
                 )
             messages.append(
-                dict(
+                DbcMessage(
                     id=message.arbitration_id
                     if message.arbitration_id <= 0x7FF
                     else message.arbitration_id + 0x80000000,
@@ -135,37 +168,32 @@ class Codegen:
                 )
             )
 
-        return TemplateContext(
-            "template.dbc.mako",
-            dict(
-                nodes=" ".join(name.upper() for name in bus.nodes),
-                description=bus.description,
-                messages=messages,
-                value_tables=[
-                    (value.name, value.repr_for_dbc()) for _, value in discrete_values
-                ],
-                node_comments=[
-                    (name.upper(), node.description) for name, node in bus.nodes.items()
-                ],
-                message_comments=[
-                    (message.arbitration_id, message.description)
-                    for message in bus.messages.values()
-                ],
-                signal_comments=[
-                    (signal.message.arbitration_id, name, signal.description)
-                    for name, signal in bus.signals.items()
-                ],
-                cycle_times=[
-                    message.cycle_time_ms for message in bus.messages.values()
-                ],
-                signal_values=[
-                    (
-                        signal.message.arbitration_id,
-                        name,
-                        signal.discrete_values.repr_for_dbc(),
-                    )
-                    for name, signal in bus.signals.items()
-                    if signal.discrete_values is not None
-                ],
-            ),
+        return DbcContext(
+            nodes=" ".join(name.upper() for name in bus.nodes),
+            description=bus.description,
+            messages=messages,
+            value_tables=[
+                (value.name, value.repr_for_dbc()) for _, value in discrete_values
+            ],
+            node_comments=[
+                (name.upper(), node.description) for name, node in bus.nodes.items()
+            ],
+            message_comments=[
+                (message.arbitration_id, message.description)
+                for message in bus.messages.values()
+            ],
+            signal_comments=[
+                (signal.message.arbitration_id, name, signal.description)
+                for name, signal in bus.signals.items()
+            ],
+            message_count=len(messages),
+            signal_values=[
+                (
+                    signal.message.arbitration_id,
+                    name,
+                    signal.discrete_values.repr_for_dbc(),
+                )
+                for name, signal in bus.signals.items()
+                if signal.discrete_values is not None
+            ],
         )

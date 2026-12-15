@@ -5,10 +5,71 @@ from dataclasses import dataclass
 from typing import TypedDict
 
 from c_abi import CFrameBinding
-from codegen import Codegen, FrameAbi, TemplateContext
+from c_emit import (
+    message_pack,
+    message_pack_private,
+    message_unpack,
+    rx_store,
+    rx_store_header,
+    tx_schedule as emit_tx_schedule,
+    yamcan_shared,
+    message_pack_header,
+    message_unpack_header,
+    network_defines,
+    network_types,
+    rx_types,
+    temporary_stubbing,
+    tx_schedule_header,
+    render_field_writers,
+    render_payload,
+    render_payload_decoders,
+    render_schedule_packers,
+)
+from codegen import Artifact, Codegen, FrameAbi
 
 from classes.Can import CanMessage, CanSignal
 from classes.Types import Endianess, Signedness
+
+
+class CNetworkBus(TypedDict):
+    name: str
+    baudrate: str | None
+    tx: list[tuple[str, str, str, str]]
+    rx: list[tuple[str, str, str]]
+
+
+class CNetworkContext(TypedDict):
+    duplicate_group: str | None
+    duplicates: list[str]
+    node_offset: int | None
+    buses: list[CNetworkBus]
+    tx_types: list[tuple[str, list[tuple[str, str]]]]
+    discrete_enums: list[tuple[str, list[tuple[str, int]]]]
+    faults_sent: list[tuple[str, int]]
+    faults_received: list[list[tuple[str, int]]]
+    has_faults: bool
+    fault_count: int
+
+
+class CTxFieldWriter(TypedDict):
+    name: str
+    slot: str
+    c_type: str
+    word: int
+    shift_type: str
+    raw_type: str
+    boolean: bool
+    bit: int
+    shift: int
+    minimum: str | None
+    maximum: str | None
+    offset: str
+    scale: str
+    mask: str | None
+    swap: int | None
+    swap_shift: str
+    padding: int
+    padding_mask: str | None
 
 
 class TxMessage(TypedDict):
@@ -25,7 +86,7 @@ class TxMessage(TypedDict):
     injection: str
     injected: bool
     fault: bool
-    writers: list[dict[str, object]]
+    writers: list[CTxFieldWriter]
     fields: list[tuple[str, str, str]]
     counter: str | None
     checksum: str | None
@@ -42,7 +103,7 @@ class TxTable(TypedDict):
 class TxBus(TypedDict):
     name: str
     messages: list[TxMessage]
-    writers: list[list[dict[str, object]]]
+    writers: list[list[CTxFieldWriter]]
     tables: list[TxTable]
     retry: list[TxMessage]
 
@@ -111,7 +172,7 @@ class CDecodeBus(TypedDict):
 
 class CDecodeContext(TypedDict):
     rx_codec_buses: list[CDecodeBus]
-    rx_decoders: CDecodeSupport
+    payload_decoders: str
 
 
 class CEntry(TypedDict):
@@ -204,7 +265,7 @@ class CStoreBus(TypedDict):
 
 class CStoreContext(TypedDict):
     rx_store_buses: list[CStoreBus]
-    rx_decoders: CDecodeSupport
+    payload_decoders: str
     has_received: bool
     has_snapshot: bool
 
@@ -212,6 +273,7 @@ class CStoreContext(TypedDict):
 @dataclass(frozen=True, slots=True)
 class CEncoder:
     payload: TxMessage
+    payload_code: str
     symbol: str
     ffi_symbol: str
     values_type: str
@@ -342,9 +404,7 @@ def rx_store_decoders(context: Codegen) -> CDecodeSupport:
     return rx_decoders(entries)
 
 
-def tx_field_writer(
-    bus: str, message: CanMessage, signal: CanSignal
-) -> dict[str, object]:
+def tx_field_writer(bus: str, message: CanMessage, signal: CanSignal) -> CTxFieldWriter:
     start = signal.start_bit
     rep = signal.wire_field
     width = rep.bit_width
@@ -365,7 +425,7 @@ def tx_field_writer(
     padding = (-width % 8) if swap else 0
     swap_shift = swap - width - padding if swap else 0
     clamp = signal.should_clamp_pack_input()
-    return dict(
+    return CTxFieldWriter(
         name=f"write_{bus}_{message.name}_{signal.get_name_nodeless()}",
         slot="m->u64" if word == 64 else f"m->u{word}[{start // word}U]",
         c_type=signal.c_type,
@@ -435,44 +495,38 @@ class CCodegen:
     def __init__(self, context: Codegen):
         self.context = context
 
-    def templates(self, rust_bindings: bool) -> Iterator[TemplateContext]:
+    def artifacts(self, rust_bindings: bool) -> Iterator[Artifact]:
         messages = {
             bus: {frame.message.name: tx_message_context(frame) for frame in frames}
             for bus, frames in self.context.frame_abis.transmitted.items()
         }
-        tx_schedule = self.tx_schedule_context(messages)
-        tx_encoders = self.encoders(messages)
+        schedule = self.tx_schedule_context(messages)
+        encoders = self.encoders(messages)
         rx_codecs = self.rx_codec_context()
-        rx_store = self.rx_store_context()
+        store = self.rx_store_context()
         network = self.network_context()
-        yield TemplateContext("TxSchedule_generated.c.mako", tx_schedule)
-        yield TemplateContext("TxSchedule_generated.h.mako", tx_schedule)
-        yield TemplateContext(
-            "MessagePack_generated.c.mako",
-            {
-                "tx_encoders": tx_encoders,
-                "rust_codegen": rust_bindings,
-            },
+        yield Artifact(
+            "TxSchedule_generated.c",
+            emit_tx_schedule(schedule, render_schedule_packers(schedule)),
         )
-        yield TemplateContext("MessagePack_private.h.mako", tx_schedule)
-        yield TemplateContext(
-            "MessagePack_generated.h.mako", {"tx_encoders": tx_encoders}
+        yield Artifact("TxSchedule_generated.h", tx_schedule_header(schedule))
+        yield Artifact("MessagePack_generated.c", message_pack(encoders, rust_bindings))
+        yield Artifact(
+            "MessagePack_private.h",
+            message_pack_private(render_field_writers(schedule)),
         )
-        yield TemplateContext("RxStore_generated.c.mako", rx_store)
-        yield TemplateContext(
-            "MessageUnpack_generated.c.mako",
-            {
-                **rx_codecs,
-                "rust_codegen": rust_bindings,
-            },
+        yield Artifact("MessagePack_generated.h", message_pack_header(encoders))
+        yield Artifact("RxStore_generated.c", rx_store(store))
+        yield Artifact(
+            "MessageUnpack_generated.c", message_unpack(rx_codecs, rust_bindings)
         )
-        yield TemplateContext("MessageUnpack_generated.h.mako", rx_codecs)
-        yield TemplateContext("RxStore_generated.h.mako", rx_store)
-        yield TemplateContext("YamcanShared.h.mako", rx_store)
-        yield TemplateContext("NetworkDefines_generated.h.mako", network)
-        yield TemplateContext("RxTypes_generated.h.mako", rx_codecs)
-        yield TemplateContext("NetworkTypes_generated.h.mako", network)
-        yield TemplateContext("TemporaryStubbing.h.mako", tx_schedule)
+        yield Artifact("MessageUnpack_generated.h", message_unpack_header(rx_codecs))
+        yield Artifact("RxStore_generated.h", rx_store_header(store))
+        yield Artifact("YamcanShared.h", yamcan_shared(store))
+        yield Artifact("NetworkDefines_generated.h", network_defines(network))
+        yield Artifact("RxTypes_generated.h", rx_types(rx_codecs))
+        yield Artifact("NetworkTypes_generated.h", network_types(network))
+        yield Artifact("TemporaryStubbing.h", temporary_stubbing(schedule))
 
     def encoders(
         self, payloads: dict[str, dict[str, TxMessage]]
@@ -507,9 +561,11 @@ class CCodegen:
                 if binding.uses_shim:
                     shim_args.append("CAN_frame_S *frame")
 
+                payload = payloads[frame.bus][message.name]
                 encoders.append(
                     CEncoder(
-                        payload=payloads[frame.bus][message.name],
+                        payload=payload,
+                        payload_code=render_payload(payload),
                         symbol=binding.symbol,
                         ffi_symbol=binding.ffi_symbol,
                         values_type=values_type,
@@ -619,7 +675,8 @@ class CCodegen:
                 )
             )
         return CDecodeContext(
-            rx_codec_buses=buses, rx_decoders=rx_decoders(decoder_entries)
+            rx_codec_buses=buses,
+            payload_decoders=render_payload_decoders(rx_decoders(decoder_entries)),
         )
 
     def rx_store_context(self) -> CStoreContext:
@@ -839,14 +896,14 @@ class CCodegen:
             )
         return CStoreContext(
             rx_store_buses=buses,
-            rx_decoders=rx_store_decoders(self.context),
+            payload_decoders=render_payload_decoders(rx_store_decoders(self.context)),
             has_received=any(bus["stored"] for bus in buses),
             has_snapshot=any(
                 not msg["unused_payload"] for bus in buses for msg in bus["stored"]
             ),
         )
 
-    def network_context(self) -> dict[str, object]:
+    def network_context(self) -> CNetworkContext:
         node = self.context.node
         buses = self.context.buses
         faults = self.context.faults
@@ -865,7 +922,7 @@ class CCodegen:
             else []
         )
         baudrates = {1000000: "CAN_BAUDRATE_1MBIT", 500000: "CAN_BAUDRATE_500KBIT"}
-        bus_records = []
+        bus_records: list[CNetworkBus] = []
         for name in node.on_buses:
             bus = buses[name]
             upper = name.upper()
@@ -889,7 +946,7 @@ class CCodegen:
                 for message in node.received_msgs.values()
                 if name in message.source_buses
             ]
-            bus_records.append(dict(name=upper, baudrate=baudrate, tx=tx, rx=rx))
+            bus_records.append(CNetworkBus(name=upper, baudrate=baudrate, tx=tx, rx=rx))
 
         tx_types = []
         for message in node.messages.values():
@@ -911,7 +968,7 @@ class CCodegen:
         )
         # Preserve the existing C enum for nodes with an empty fault TX frame.
         last_fault = faults.sent or next(reversed(tuple(faults.received.values())), ())
-        return dict(
+        return CNetworkContext(
             duplicate_group=group,
             duplicates=duplicates,
             node_offset=node.offset if node.duplicateNode else None,
