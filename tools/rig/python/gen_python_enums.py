@@ -37,6 +37,8 @@ def find_libclang() -> str | None:
         )
 
     for path in (
+        "/opt/homebrew/opt/llvm/lib/libclang.dylib",
+        "/usr/local/opt/llvm/lib/libclang.dylib",
         "/usr/lib/llvm-18/lib/libclang.so.1",
         "/usr/lib/llvm-18/lib/libclang.so",
         "/usr/lib/llvm-15/lib/libclang.so.1",
@@ -82,6 +84,18 @@ def parse_c_enums(
         if not resource_dir or not Path(resource_dir).is_dir():
             raise RuntimeError(f"{hint} Reported directory: {resource_dir!r}.")
         clang_args = [*clang_args, "-resource-dir", resource_dir]
+
+    # libclang bypasses the Apple compiler driver that selects the SDK.
+    if sys.platform == "darwin" and not any(
+        arg.startswith(("-isysroot", "--sysroot")) for arg in clang_args
+    ):
+        sdk = (
+            os.environ.get("SDKROOT")
+            or subprocess.check_output(
+                ["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True
+            ).strip()
+        )
+        clang_args = [*clang_args, "-isysroot", sdk]
 
     translation_unit = Index.create().parse(str(wrapper), args=clang_args)
     errors = [

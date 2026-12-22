@@ -13,6 +13,13 @@
 #include "io.h"
 #include "ModuleDesc.h"
 
+void drv_inputAD_private_setAnalogVoltage(drv_inputAD_channelAnalog_E channel, float32_t voltage)
+{
+    // Rig already stored the voltage before calling this hook. BMSW reads it directly.
+    (void)channel;
+    (void)voltage;
+}
+
 float32_t drv_inputAD_getAnalogVoltage(drv_inputAD_channelAnalog_E channel)
 {
     return rig_runtime_get_analog_input(channel);

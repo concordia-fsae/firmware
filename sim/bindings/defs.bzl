@@ -203,8 +203,8 @@ def rig_bindgen(
               " -- " +
               "$(cppflags :{}) ".format(context_name) +
               clang_arg_string +
-              " > $OUT; " +
-              "sed -i 's/^extern \"C\"/unsafe extern \"C\"/' $OUT",
+              " > $TMP/bindings.rs; " +
+              "sed 's/^extern \"C\"/unsafe extern \"C\"/' $TMP/bindings.rs > $OUT",
         visibility = visibility,
     )
 
