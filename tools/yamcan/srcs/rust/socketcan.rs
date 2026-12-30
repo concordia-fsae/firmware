@@ -1,10 +1,12 @@
 use libc::{
     CAN_EFF_FLAG, CAN_EFF_MASK, CAN_ERR_FLAG, CAN_RTR_FLAG, CAN_SFF_MASK, c_void, can_frame, write,
 };
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::mem::{size_of, zeroed};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use yamcan_frame::{CanFrame, RxFrame};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+
+use crate::{Backend, Bus, CanFrame, MessageFrame, Network, RxFrame};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReceiveFilter {
@@ -18,94 +20,121 @@ pub enum SocketMode {
     TransmitOnly,
 }
 
-/// Linux SocketCAN sockets and their reusable poll set.
-pub struct SocketCan {
-    sockets: Vec<OwnedFd>,
-    ready: OwnedFd,
-    has_receivers: bool,
+/// SocketCAN settings for a logical bus.
+pub struct SocketBinding {
+    iface: String,
+    mode: SocketMode,
 }
 
-impl SocketCan {
-    pub fn new(entries: Vec<(OwnedFd, SocketMode)>) -> io::Result<Self> {
-        if entries.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "at least one CAN socket is required",
-            ));
+impl SocketBinding {
+    /// Receive the generated network's configured message IDs by default.
+    pub fn new(iface: impl Into<String>) -> Self {
+        Self {
+            iface: iface.into(),
+            mode: SocketMode::Receive(ReceiveFilter::Configured),
         }
-        let mut sockets = Vec::with_capacity(entries.len());
-        let fd = unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let ready = unsafe { OwnedFd::from_raw_fd(fd) };
-        let mut has_receivers = false;
-        for (socket, mode) in entries {
-            if let SocketMode::Receive(_) = mode {
-                let mut event = libc::epoll_event {
-                    events: libc::EPOLLIN as u32,
-                    u64: sockets.len() as u64,
-                };
-                if unsafe {
-                    libc::epoll_ctl(fd, libc::EPOLL_CTL_ADD, socket.as_raw_fd(), &mut event)
-                } < 0
-                {
-                    return Err(io::Error::last_os_error());
-                }
-                has_receivers = true;
+    }
+
+    pub fn iface(&self) -> &str {
+        &self.iface
+    }
+
+    pub fn with_mode(mut self, mode: SocketMode) -> Self {
+        self.mode = mode;
+        self
+    }
+}
+
+/// One SocketCAN binding per generated bus.
+pub type SocketBindings = HashMap<Bus, SocketBinding>;
+
+/// A SocketCAN socket bound to one logical bus.
+pub struct YamcanSocketcan {
+    bus: Bus,
+    socket: OwnedFd,
+    mode: SocketMode,
+}
+
+impl YamcanSocketcan {
+    /// Open one SocketCAN backend per binding.
+    pub fn open_bindings(bindings: &SocketBindings) -> io::Result<Vec<Self>> {
+        let mut interfaces = HashSet::new();
+        for binding in bindings.values() {
+            let iface = binding.iface();
+            if !interfaces.insert(iface) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("duplicate CAN interface {iface}"),
+                ));
             }
-            sockets.push(socket);
         }
+        bindings
+            .iter()
+            .map(|(&bus, binding)| Self::open(bus, binding))
+            .collect()
+    }
+}
+
+impl Backend for YamcanSocketcan {
+    type Binding = SocketBinding;
+
+    fn open(bus: Bus, binding: &Self::Binding) -> io::Result<Self> {
+        let ids = match binding.mode {
+            SocketMode::Receive(ReceiveFilter::Configured) => Some(
+                Network::message_descriptors()
+                    .iter()
+                    .filter(|desc| desc.bus == bus)
+                    .map(|desc| desc.id)
+                    .collect::<Vec<_>>(),
+            ),
+            SocketMode::Receive(ReceiveFilter::All) => None,
+            SocketMode::TransmitOnly => Some(Vec::new()),
+        };
+        let iface = binding.iface();
+        let socket = open_socket(iface, ids.as_deref()).map_err(|err| {
+            io::Error::new(err.kind(), format!("opening CAN interface {iface}: {err}"))
+        })?;
         Ok(Self {
-            sockets,
-            ready,
-            has_receivers,
+            bus,
+            socket,
+            mode: binding.mode,
         })
     }
 
-    pub fn socket(&self, index: usize) -> &OwnedFd {
-        &self.sockets[index]
+    fn bus(&self) -> Bus {
+        self.bus
     }
 
-    pub fn wait_readable(&self, nonblocking: bool) -> io::Result<usize> {
-        if !self.has_receivers {
+    fn receive_fd(&self) -> Option<BorrowedFd<'_>> {
+        match self.mode {
+            SocketMode::Receive(_) => Some(self.socket.as_fd()),
+            SocketMode::TransmitOnly => None,
+        }
+    }
+
+    fn recv_frame(&self) -> io::Result<RxFrame> {
+        if self.receive_fd().is_none() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "no receive sockets configured",
+                "transmit-only CAN socket",
             ));
         }
-        loop {
-            let mut event = libc::epoll_event { events: 0, u64: 0 };
-            let timeout = if nonblocking { 0 } else { -1 };
-            let rc = unsafe { libc::epoll_wait(self.ready.as_raw_fd(), &mut event, 1, timeout) };
-            if rc < 0 {
-                let err = io::Error::last_os_error();
-                if err.kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(err);
-            }
-            if rc == 0 {
-                return Err(io::ErrorKind::WouldBlock.into());
-            }
-            if event.events & libc::EPOLLIN as u32 != 0 {
-                return Ok(event.u64 as usize);
-            }
-            return Err(io::Error::other(
-                "CAN receive socket reported a hangup or error",
-            ));
-        }
+        try_recv_frame(&self.socket, self.bus)
     }
-}
 
-impl AsRawFd for SocketCan {
-    fn as_raw_fd(&self) -> std::os::fd::RawFd {
-        self.ready.as_raw_fd()
+    fn send_frame(&self, frame: &MessageFrame) -> io::Result<()> {
+        match frame {
+            MessageFrame::Encoded(frame) => send_can_frame(&self.socket, frame),
+            MessageFrame::Received(frame) => {
+                let raw = raw_can_frame(frame.raw_id, frame.dlc, frame.data);
+                send_raw_can_frame(&self.socket, &raw)
+            }
+        }
     }
 }
 
 /// None accepts all data and remote frames. An empty ID list disables reception.
-pub fn open_socket(iface: &str, ids: Option<&[u32]>) -> io::Result<OwnedFd> {
+fn open_socket(iface: &str, ids: Option<&[u32]>) -> io::Result<OwnedFd> {
     let name = std::ffi::CString::new(iface)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid CAN interface name"))?;
     let index = unsafe { libc::if_nametoindex(name.as_ptr()) };
@@ -183,7 +212,7 @@ pub fn open_socket(iface: &str, ids: Option<&[u32]>) -> io::Result<OwnedFd> {
     Ok(socket)
 }
 
-pub fn raw_can_frame(can_id: u32, can_dlc: u8, data: [u8; 8]) -> can_frame {
+fn raw_can_frame(can_id: u32, can_dlc: u8, data: [u8; 8]) -> can_frame {
     let mut raw: can_frame = unsafe { zeroed() };
     raw.can_id = can_id;
     raw.can_dlc = can_dlc;
@@ -200,7 +229,7 @@ fn arbitration_id(raw: &can_frame) -> u32 {
     raw.can_id & mask
 }
 
-pub fn try_recv_frame<B>(fd: &OwnedFd, bus: B) -> io::Result<RxFrame<B>> {
+fn try_recv_frame(fd: &OwnedFd, bus: Bus) -> io::Result<RxFrame> {
     let mut raw: can_frame = unsafe { zeroed() };
     let mut iov = libc::iovec {
         iov_base: (&mut raw as *mut can_frame).cast(),
@@ -277,7 +306,7 @@ fn timestamp(msg: &libc::msghdr) -> Option<(u64, u32)> {
     None
 }
 
-pub fn send_can_frame(fd: &OwnedFd, frame: &CanFrame) -> io::Result<()> {
+fn send_can_frame(fd: &OwnedFd, frame: &CanFrame) -> io::Result<()> {
     if frame.id > CAN_EFF_MASK || frame.len > 8 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -299,7 +328,7 @@ pub fn send_can_frame(fd: &OwnedFd, frame: &CanFrame) -> io::Result<()> {
 }
 
 /// Forward a received SocketCAN frame with its original wire flags.
-pub fn send_raw_can_frame(fd: &OwnedFd, raw_frame: &can_frame) -> io::Result<()> {
+fn send_raw_can_frame(fd: &OwnedFd, raw_frame: &can_frame) -> io::Result<()> {
     let written = unsafe {
         write(
             fd.as_raw_fd(),

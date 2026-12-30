@@ -79,32 +79,40 @@ send the result directly with `HW_CAN_sendMsg(&frame)` or queue a configured inj
 `CANTX_inject(&frame)`. Injection returns false for a busy slot or a frame that
 does not match the configured bus, ID, DLC, and data-frame format.
 
-In Rust, `tx::<Message>::encode` calls the same encoder and returns a
-`CanFrame`. All generated nodes share this type. Link `//tools/yamcan:socketcan` and pass the frame to
-`yamcan_socketcan::send_can_frame(&fd, &frame)` to send on an open CAN socket.
-Configure each logical bus with an interface name and socket mode, then pass the bindings to `Yamcan::socketcan`.
+In Rust, `tx::<Message>::encode` calls the same encoder and wraps its output
+in a `Message` carrying the generated destination bus. Pass it to `yamcan.send(message)`.
+Use `encode_frame` when you need the C-compatible `CanFrame` directly.
+Configure each logical bus with an interface name and socket mode, and open the bindings with the SocketCAN backend.
 
 ```rust
-use yamcan::{Bus, SocketBinding, SocketBindings, SocketMode, Yamcan};
+use yamcan::{Bus, SocketBinding, SocketBindings, SocketMode, Yamcan, YamcanSocketcan};
 
 let bindings = SocketBindings::from([
     (Bus::Veh, SocketBinding::new("can0")),
     (Bus::VcanVeh, SocketBinding::new("vcan0").with_mode(SocketMode::TransmitOnly)),
 ]);
-let receiver = Yamcan::socketcan(&bindings)?;
+let backends = YamcanSocketcan::open_bindings(&bindings)?;
+let receiver = backends.into_iter().try_fold(Yamcan::new()?, Yamcan::add_backend)?;
 let message: yamcan::RxMessage = receiver.recv()?;
 ```
 
-Yamcan polls every receive interface. Match the returned enum to access typed values.
+Each backend serves one logical bus. Yamcan polls the receive backends and sends
+outgoing messages through their destination bus backend. Applications choose
+which buses to route with `Network::get_routes().for_buses(buses)`.
+`get_routed_messages(&received)` returns the messages to send with their original
+wire bytes and flags, or `None` if no route matches. Match the received message enum
+to access typed values.
 Each message owns its original wire frame, including the logical bus and receive timestamp.
 Use `bus()`, `arbitration_id()`, `raw_id()`, and `timestamp()` for logging.
 `is_extended()`, `is_remote()`, and `is_error()` expose the frame flags.
 `payload()` returns the data bytes and is empty for remote requests, while `dlc()` retains their requested length.
 Event loops can register the receiver for readability and use the same `recv` method
 with `set_nonblocking(true)`. An empty queue then returns `WouldBlock`. `ReceiveFilter::Configured` uses each bus’s generated receive IDs for kernel filtering.
-The CAN logger uses `SocketMode::Receive(ReceiveFilter::All)` to include unrecognized traffic. A one-way forwarding destination uses `SocketMode::TransmitOnly`.
-Yamcan owns that socket for sends and polls only the receive sockets. Unknown IDs, invalid
-payloads and non-data frames delivered to the socket yield `RxMessage::Unhandled(frame)`.
+The CAN bridge opens every explicit binding with `SocketMode::Receive(ReceiveFilter::All)`
+so it can log unrecognized traffic on every bound bus, including forwarding destinations.
+Other applications can use `SocketMode::TransmitOnly` for send-only bindings. Yamcan polls
+only the receive sockets. Unknown IDs, invalid payloads, and non-data frames delivered to
+the socket yield `RxMessage::Unhandled(frame)`.
 STM32 and SocketCAN select extended format for IDs above 0x7ff at submission.
 
 For scheduled firmware sends, define `tx_<signal>()` to supply each value.
@@ -178,7 +186,7 @@ and unit. Discrete signals also expose their label when recognized. On an unknow
 ID or a decode failure, the application can log the original frame.
 For invalid lengths or checksums, `try_from` returns a decode error and `RxMessage::from` returns `Unhandled(frame)`. Counter
 continuity is a stream property checked by the embedded store. Call
-`rx_store::store(&can_frame)` under the application's store synchronization
+`store::store(&can_frame)` under the application's store synchronization
 when later reads through embedded signal getters are required.
 
 Private typed decode macros take a byte array and bit position, extract each

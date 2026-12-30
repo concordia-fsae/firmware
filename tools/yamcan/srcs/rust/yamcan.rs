@@ -14,6 +14,47 @@ pub use yamcan_frame::CanFrame;
 
 pub type RxFrame = yamcan_frame::RxFrame<Bus>;
 
+/// An outgoing message and its destination bus.
+#[derive(Clone, Debug)]
+pub struct Message {
+    bus: Bus,
+    frame: MessageFrame,
+}
+
+/// The frame to send on the transport selected by the message's destination.
+#[derive(Clone, Debug)]
+pub enum MessageFrame {
+    Encoded(CanFrame),
+    Received(RxFrame),
+}
+
+impl Message {
+    /// Wrap an encoded frame for the selected bus.
+    pub fn from_encoded(bus: Bus, mut frame: CanFrame) -> Self {
+        frame.bus = bus as u8;
+        Self {
+            bus,
+            frame: MessageFrame::Encoded(frame),
+        }
+    }
+
+    /// Resend a received frame to the selected bus with its original bytes and flags.
+    pub fn from_received(bus: Bus, frame: &RxFrame) -> Self {
+        Self {
+            bus,
+            frame: MessageFrame::Received(frame.clone()),
+        }
+    }
+
+    pub fn bus(&self) -> Bus {
+        self.bus
+    }
+
+    pub fn frame(&self) -> &MessageFrame {
+        &self.frame
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum SignalMeasurement {
     F64(SignalId, f64),
@@ -104,18 +145,6 @@ pub struct BusDescriptor<B: NetworkBus> {
     pub interface_type: BusInterfaceType,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct ForwardMessage {
-    pub id: u32,
-    pub name: &'static str,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum ForwardPolicy {
-    All,
-    Bridged,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BusInterfaceType {
     Physical,
@@ -124,32 +153,6 @@ pub enum BusInterfaceType {
 
 pub trait NetworkBus: Copy + Eq + Hash {
     fn as_str(self) -> &'static str;
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct ForwardRoute<B: NetworkBus> {
-    pub source_bus: B,
-    pub dest_bus: B,
-    pub policy: ForwardPolicy,
-    pub forwarded_messages: &'static [ForwardMessage],
-}
-
-impl<B: NetworkBus> ForwardRoute<B> {
-    pub fn forwards_id(&self, id: u32) -> bool {
-        match self.policy {
-            ForwardPolicy::All => true,
-            ForwardPolicy::Bridged => self
-                .forwarded_messages
-                .iter()
-                .any(|message| message.id == id),
-        }
-    }
-
-    pub fn forwarded_message_for_id(&self, id: u32) -> Option<&'static ForwardMessage> {
-        self.forwarded_messages
-            .iter()
-            .find(|message| message.id == id)
-    }
 }
 
 impl<B: NetworkBus> BusDescriptor<B> {
@@ -163,4 +166,12 @@ pub enum FrameDecodeError {
     MessageType,
     Length,
     Checksum,
+}
+
+pub(super) fn raw_mask(width: u8) -> u64 {
+    if width >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << width) - 1
+    }
 }
