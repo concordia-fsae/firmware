@@ -18,3 +18,7 @@ OPT_LEVEL = "2"
 ['cfg(all(target_os = "linux", target_arch = "aarch64"))'.buildscript.run.env]
 DEBUG = "false"
 OPT_LEVEL = "2"
+
+['cfg(target_os = "macos")'.buildscript.run.env]
+DEBUG = "false"
+OPT_LEVEL = "2"

@@ -1,17 +1,7 @@
-load("//tools/uv/defs.bzl", "uv_tool")
-
 [
     export_file(name = header, src = "srcs/c/" + header, visibility = ["PUBLIC"])
     for header in ["YamcanRx_private.h", "YamcanTx_private.h"]
 ]
-
-uv_tool(
-    name = "yamcan-python",
-    pyproject_file = "generator/python/pyproject.toml",
-    lock_file = "generator/python/uv.lock",
-    srcs = glob(["generator/python/**/*.py", "srcs/**/*.rs"]),
-    visibility = ["PUBLIC"],
-)
 
 export_file(
     name = "Yamcan.h",
@@ -77,14 +67,10 @@ configured_alias(
 
 filegroup(
     name = "rust-runtime-srcs",
-    srcs = [
-        "srcs/rust/frame.rs",
-        "srcs/rust/forward.rs",
-        "srcs/rust/lib.rs",
-        "srcs/rust/socketcan.rs",
-        "srcs/rust/store.rs",
-        "srcs/rust/yamcan.rs",
-    ],
+    srcs = {
+        name: "srcs/rust/" + name
+        for name in ["forward.rs", "lib.rs", "socketcan.rs", "store.rs", "yamcan.rs"]
+    },
     visibility = ["PUBLIC"],
 )
 

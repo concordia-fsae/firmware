@@ -154,8 +154,10 @@ static BMSW: Mutex<NodeModel<Bmsw, RTController>> = Mutex::new(NodeModel::new(
 rig_model_abi!(BMSW, rig_runtime::node_abi);
 rig_model_fault_abi!();
 
-rig_yamcan_network!(
-    BMSW_CAN_NETWORK,
-    rust_model_generated,
-    yamcan
-);
+rig_yamcan_network!(BMSW_CAN_NETWORK, rust_model_generated);
+
+// The Python catalog contains one generated network per configured worker.
+#[unsafe(no_mangle)]
+pub extern "C" fn rig_model_yamcan_node_offset() -> u8 {
+    bindings::CAN_NODE_OFFSET as u8
+}

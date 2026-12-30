@@ -11,7 +11,25 @@
 # The following structure maps host target triples to the corresponding
 # information about a particular cross target triple
 
+# Arm publishes Linux-hosted GNU/Linux cross compilers only.
+ARM64_LINUX_VERSION = "15.2.0" if host_info().os.is_macos else "14.2.rel1"
+ARM64_LINUX_TRIPLE = "aarch64-unknown-linux-gnu" if host_info().os.is_macos else "aarch64-none-linux-gnu"
+ARM64_LINUX_DIST = "gcc-{}-aarch64-linux-gnu-dist".format(ARM64_LINUX_VERSION)
+
 releases = {
+    "15.2.0": {
+        arch + "-macos": {
+            "aarch64-linux-gnu": {
+                "archive": "https://github.com/messense/homebrew-macos-cross-toolchains/releases/download/v15.2.0/aarch64-unknown-linux-gnu-{}-darwin.tar.gz".format(arch),
+                "sha256sum": checksum,
+                "strip_prefix": "aarch64-unknown-linux-gnu",
+            },
+        }
+        for arch, checksum in {
+            "aarch64": "0f224db36d8572489f09ed5bce39f189eee998f9ab4f8ea07f510d6c7078caa3",
+            "x86_64": "7fa485313b7049d57c5de56bf876d5c4648ebfd736f86a8f4739596218523127",
+        }.items()
+    },
     "14.2.rel1": {
         "date": "2024-12-10",
         "aarch64-linux": {

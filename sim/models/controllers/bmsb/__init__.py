@@ -1,5 +1,7 @@
+from rig import load_generated_enums, load_generated_module
+from sim.bindings.firmware.can.can import CanNetworkMetadata
+from sim.bindings.firmware.runtime import FirmwareNodeRig
 from sim.bindings.firmware.timer import TimerInterface
-from rig import extend_model_class, load_generated_enums, load_generated_module
 
 from .extensions import BmsbModelExtensions
 from .simple import BmsbDrivetrainSimpleModel, BmsbSimpleModel
@@ -9,10 +11,10 @@ def _load_generated() -> None:
     if "BmsbModel" in globals():
         return
 
-    model = load_generated_module(
+    metadata = load_generated_module(
         "BMSB_MODEL_PY",
         "//sim/models/controllers/bmsb:bmsb-py",
-        "bmsb_generated_model",
+        "bmsb_generated_metadata",
     )
     enums = _load_generated_enums()
 
@@ -25,7 +27,11 @@ def _load_generated() -> None:
     globals()["TimerChannel"] = enums.TimerChannel
     globals()["TimerPort"] = enums.TimerPort
 
-    class BmsbModel(extend_model_class(model.BmsbModel, BmsbModelExtensions)):
+    class BmsbModel(BmsbModelExtensions, FirmwareNodeRig):
+        buck_target = "//sim/models/controllers/bmsb:sil-so"
+        env_var = "BMSB_SIM_LIB"
+        symbol_prefix = "bmsb_sim"
+        _can_metadata = CanNetworkMetadata.from_module(metadata)
         AnalogInput = enums.AnalogInput
         DigitalInput = enums.DigitalInput
         timer = TimerInterface(enums.TimerPort, enums.TimerChannel)

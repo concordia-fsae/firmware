@@ -5,6 +5,7 @@ load("@prelude//toolchains:rust.bzl", "system_rust_toolchain")
 load("@prelude//toolchains/cxx.bzl", "system_cxx_toolchain")
 load("@prelude//tests:test_toolchain.bzl", "noop_test_toolchain")
 load("@toolchains//gcc:defs.bzl", "download_gcc_distribution", "gcc_toolchain")
+load("@toolchains//gcc:releases.bzl", "ARM64_LINUX_DIST", "ARM64_LINUX_VERSION")
 
 system_python_bootstrap_toolchain(
     name = "python_bootstrap",
@@ -60,8 +61,8 @@ gcc_toolchain(
 )
 
 download_gcc_distribution(
-    name = "gcc-14.2.rel1-aarch64-linux-gnu-dist",
-    version = "14.2.rel1",
+    name = ARM64_LINUX_DIST,
+    version = ARM64_LINUX_VERSION,
     target_arch = "aarch64",
     target_os = "linux",
     target_abi = "gnu",
@@ -69,9 +70,9 @@ download_gcc_distribution(
 )
 
 gcc_toolchain(
-    name = "gcc-14.2.rel1-aarch64-linux-gnu",
+    name = "gcc-{}-aarch64-linux-gnu".format(ARM64_LINUX_VERSION),
     distribution = select({
-        "prelude//os/constraints:linux": ":gcc-14.2.rel1-aarch64-linux-gnu-dist",
+        "prelude//os/constraints:linux": ":" + ARM64_LINUX_DIST,
         "DEFAULT": "@toolchains//gcc:incompatible",
     }),
     target_compatible_with = ["prelude//os/constraints:linux"],
@@ -120,7 +121,7 @@ toolchain_alias(
     name = "cxx",
     actual = select({
         "root//buck2/constraints:arm32-none": ":gcc-14.2.rel1-arm-none-eabi",
-        "root//buck2/constraints:arm64-linux": ":gcc-14.2.rel1-aarch64-linux-gnu",
+        "root//buck2/constraints:arm64-linux": ":gcc-{}-aarch64-linux-gnu".format(ARM64_LINUX_VERSION),
         "prelude//os/constraints:linux": ":cxx-host",
         "DEFAULT": ":cxx-host",
     }),

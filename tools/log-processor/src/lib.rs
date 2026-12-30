@@ -640,15 +640,10 @@ async fn ingest_one_file(
         start_time.elapsed()
     );
 
-    if delete && bad <= 1 {
-        match remove_file(&path) {
-            Ok(_) => {
-                println!("log: deleted log '{}'", path.display());
-            }
-            Err(e) => {
-                eprintln!("log: failed to delete '{}': {}", path.display(), e);
-            }
-        }
+    // Even one bad record can represent a failed Influx write.
+    if delete && bad == 0 {
+        remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
+        println!("log: deleted log '{}'", path.display());
     }
 
     Ok(FileIngestResult { ok, bad })
@@ -707,6 +702,22 @@ pub async fn ingest_files(
             continue;
         }
 
+        // The bridge publishes finished archives by rename. A zero-byte archive
+        // cannot contain any telemetry, but a damaged nonempty one might.
+        if p.symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == 0)
+        {
+            skipped += 1;
+            if delete {
+                match remove_file(p) {
+                    Ok(()) => eprintln!("Deleted empty archive: {}", p.display()),
+                    Err(e) => eprintln!("Could not delete empty archive {}: {e}", p.display()),
+                }
+            } else {
+                eprintln!("Skipping empty archive: {}", p.display());
+            }
+            continue;
+        }
         ready.push(p.clone());
     }
 
@@ -745,4 +756,42 @@ pub async fn ingest_files(
     }
 
     Ok((ok, bad, skipped, missing))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_delete_empty_archives_when_requested() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("log-processor-{}", std::process::id()));
+        std::fs::create_dir(&dir)?;
+        let empty = dir.join("empty.lp.tar.gz");
+        let damaged = dir.join("truncated.lp.tar.gz");
+        let raw = dir.join("raw.lp");
+        std::fs::write(&empty, [])?;
+        std::fs::write(&damaged, [0x1f, 0x8b])?;
+        std::fs::write(&raw, [])?;
+
+        for delete in [false, true] {
+            let counts = ingest_files(
+                "http://127.0.0.1:1",
+                "test",
+                "test",
+                "test",
+                &[empty.clone(), damaged.clone(), raw.clone()],
+                10,
+                1024,
+                1,
+                delete,
+            )
+            .await?;
+            assert_eq!(counts, (0, 0, 2, 0));
+            assert_eq!(empty.exists(), !delete);
+            assert_eq!(std::fs::read(&damaged)?, [0x1f, 0x8b]);
+            assert!(raw.exists());
+        }
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
 }

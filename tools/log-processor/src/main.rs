@@ -49,7 +49,7 @@ struct Opts {
     #[arg(long, action = ArgAction::SetTrue)]
     dry_run: bool,
 
-    /// Delete files once extracted
+    /// Delete zero-byte archives and archives ingested without errors
     #[arg(long, action = ArgAction::SetTrue)]
     delete: bool,
 }
@@ -199,7 +199,9 @@ async fn main() -> Result<()> {
             skipped,
             missing
         );
-        if ok == 0 && skipped > 0 {
+        // Failed archives aren't counted as skipped. Avoid hammering the same
+        // files when nothing was written or the inputs are being retained.
+        if ok == 0 || bad > 0 || !opts.delete {
             thread::sleep(Duration::from_secs(60));
         }
     }

@@ -122,4 +122,4 @@ static SWS: Mutex<NodeModel<Sws, RTController>> = Mutex::new(NodeModel::new(
 
 rig_model_abi!(SWS, rig_runtime::node_abi);
 
-rig_yamcan_network!(SWS_CAN_NETWORK, rust_model_generated, yamcan);
+rig_yamcan_network!(SWS_CAN_NETWORK, rust_model_generated);

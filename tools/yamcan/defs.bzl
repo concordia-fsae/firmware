@@ -1,7 +1,6 @@
 load("@prelude//:rules.bzl", "cxx_library")
 load("//tools/defs.bzl", "remap_files")
 load("@prelude//:rules.bzl", __rules__ = "rules")
-load("//tools/uv/defs.bzl", "uv_genrule", "uv_tool")
 load("//components/vehicle_platform:platforms.bzl", "PLATFORM", "platform_output_name", "platform_target_label")
 
 _GENERATED_HEADERS = {
@@ -23,7 +22,7 @@ _GENERATED_SOURCES = [
     "generated/RxStore_generated.c",
 ]
 
-def _codegen_outs(rust_wrapper: bool = False):
+def _codegen_outs(rust_wrapper: bool, python_bindings: bool):
     outs = {
         key: ["generated/{}".format(val)]
         for key, val in _GENERATED_HEADERS.items()
@@ -33,7 +32,8 @@ def _codegen_outs(rust_wrapper: bool = False):
     outs["RxStore_generated.c"] = ["generated/RxStore_generated.c"]
     outs["TxSchedule_generated.c"] = ["generated/TxSchedule_generated.c"]
     outs["MessagePack_private.h"] = ["generated/MessagePack_private.h"]
-    outs["sources"] = _GENERATED_SOURCES
+    outs["CodecAbi_generated.c"] = ["generated/CodecAbi_generated.c"]
+    outs["sources"] = _GENERATED_SOURCES + (outs["CodecAbi_generated.c"] if rust_wrapper else [])
     if rust_wrapper:
         outs["socketcan.rs"] = ["generated/socketcan.rs"]
         outs["lib.rs"] = ["generated/lib.rs"]
@@ -46,24 +46,23 @@ def _codegen_outs(rust_wrapper: bool = False):
         outs["rust_decode_generated.rs"] = ["generated/rust_decode_generated.rs"]
         outs["rust_encode_generated.rs"] = ["generated/rust_encode_generated.rs"]
         outs["forward.rs"] = ["generated/forward.rs"]
+    if python_bindings:
+        outs["yamcan_metadata.py"] = ["generated/yamcan_metadata.py"]
+        outs["yamcan_enums.py"] = ["generated/yamcan_enums.py"]
     return outs
 
-def _codegen_cmd(node: str, rust_wrapper: bool = False):
+def _codegen_cmd(node: str, rust_wrapper: bool, python_bindings: bool):
     cmd = (
-        "$(python) ${TOOLDIR}/generator/python/yamcan.py" +
-        " --cache-dir ${SRCS}" +
+        "$(exe //tools/yamcan:yamcan)" +
+        " --resolved-network ${SRCS}" +
         " --node {}".format(node) +
         " --codegen-dir ${OUT}/generated/"
     )
+    if python_bindings:
+        cmd += " --python-codegen"
     if rust_wrapper:
         cmd += " --rust-codegen"
-        cmd += (
-            " && cp ${TOOLDIR}/srcs/rust/lib.rs ${OUT}/generated/lib.rs" +
-            " && cp ${TOOLDIR}/srcs/rust/yamcan.rs ${OUT}/generated/yamcan.rs" +
-            " && cp ${TOOLDIR}/srcs/rust/forward.rs ${OUT}/generated/forward.rs" +
-            " && cp ${TOOLDIR}/srcs/rust/store.rs ${OUT}/generated/store.rs" +
-            " && cp ${TOOLDIR}/srcs/rust/socketcan.rs ${OUT}/generated/socketcan.rs"
-        )
+        cmd += " && cp $(location //tools/yamcan:rust-runtime-srcs)/*.rs ${OUT}/generated/"
     return cmd
 
 def generate_resources(
@@ -71,12 +70,12 @@ def generate_resources(
         network_dep: str,
         node: str,
         rust_wrapper: bool = False,
+        python_bindings: bool = False,
         **kwargs):
-    uv_genrule(
+    __rules__["genrule"](
         name = name,
-        tool = "//tools/yamcan:yamcan-python",
-        outs = _codegen_outs(rust_wrapper),
-        cmd = _codegen_cmd(node, rust_wrapper),
+        outs = _codegen_outs(rust_wrapper, python_bindings),
+        cmd = _codegen_cmd(node, rust_wrapper, python_bindings),
         srcs = [network_dep],
         **kwargs
     )
@@ -156,14 +155,13 @@ def generate_manifest(name: str, dep: str, filters: list[str], ignore_nodes: lis
     for filt in filters:
         args += " --manifest-filter {}".format(filt)
 
-    return uv_genrule(
+    return __rules__["genrule"](
         name = name,
-        tool = "//tools/yamcan:yamcan-python",
         # Named output dir called "include"
         out = "manifest.yaml",
         cmd = (
-            "$(python) ${TOOLDIR}/generator/python/yamcan.py" +
-            " --cache-dir ${SRCS}" +
+            "$(exe //tools/yamcan:yamcan)" +
+            " --resolved-network ${SRCS}" +
             " --manifest-output ${OUT}" +
             args
         ),
@@ -194,11 +192,10 @@ def generate_stats(
         name: str,
         dep: str,
         **kwargs):
-    uv_genrule(
+    __rules__["genrule"](
         name = name,
-        tool = "//tools/yamcan:yamcan-python",
         out = "network",
-        cmd = "$(python) ${TOOLDIR}/generator/python/yamcan.py --output-dir ${OUT} --cache-dir ${SRCS} --gen-stats",
+        cmd = "$(exe //tools/yamcan:yamcan) --output-dir ${OUT} --resolved-network ${SRCS} --gen-stats",
         srcs = [dep],
         **kwargs
     )
@@ -207,11 +204,10 @@ def generate_dbcs(
         name: str,
         dep: str,
         **kwargs):
-    uv_genrule(
+    __rules__["genrule"](
         name = name,
-        tool = "//tools/yamcan:yamcan-python",
         out = "network",
-        cmd = "$(python) ${TOOLDIR}/generator/python/yamcan.py --output-dir ${OUT} --cache-dir ${SRCS} --gen-dbc",
+        cmd = "$(exe //tools/yamcan:yamcan) --output-dir ${OUT} --resolved-network ${SRCS} --gen-dbc",
         srcs = [dep],
         **kwargs
     )
@@ -236,12 +232,11 @@ def build_network(
         srcs = defs,
         visibility = visibility,
     )
-    uv_genrule(
+    __rules__["genrule"](
         name = name + "-{}".format(name_suffix),
-        tool = "//tools/yamcan:yamcan-python",
         srcs = [":network-defs"],
-        out = "network-cache",
-        cmd = "$(python) ${TOOLDIR}/generator/python/yamcan.py --data-dir ${SRCS} --cache-dir ${OUT} --build",
+        out = "ResolvedNetwork.json",
+        cmd = "$(exe //tools/yamcan:yamcan) --data-dir ${SRCS} --resolved-network ${OUT} --build",
         visibility = visibility,
         **kwargs
     )

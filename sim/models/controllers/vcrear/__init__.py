@@ -1,5 +1,8 @@
+from rig import load_generated_enums, load_generated_module
+from sim.bindings.firmware.can.can import CanNetworkMetadata
+from sim.bindings.firmware.runtime import FirmwareNodeRig
 from sim.bindings.firmware.timer import TimerInterface
-from rig import extend_model_class, load_generated_enums, load_generated_module
+
 from .simple import VcrearSimpleModel
 
 
@@ -7,10 +10,10 @@ def _load_generated() -> None:
     if "VcrearModel" in globals():
         return
 
-    model = load_generated_module(
+    metadata = load_generated_module(
         "VCREAR_MODEL_PY",
         "//sim/models/controllers/vcrear:vcrear-py",
-        "vcrear_generated_model",
+        "vcrear_generated_metadata",
     )
     enums = _load_generated_enums()
 
@@ -21,7 +24,11 @@ def _load_generated() -> None:
     globals()["TimerChannel"] = enums.TimerChannel
     globals()["TimerPort"] = enums.TimerPort
 
-    class VcrearModel(extend_model_class(model.VcrearModel)):
+    class VcrearModel(FirmwareNodeRig):
+        buck_target = "//sim/models/controllers/vcrear:sil-so"
+        env_var = "VCREAR_SIM_LIB"
+        symbol_prefix = "vcrear_sim"
+        _can_metadata = CanNetworkMetadata.from_module(metadata)
         timer = TimerInterface(enums.TimerPort, enums.TimerChannel)
 
     globals()["VcrearModel"] = VcrearModel

@@ -110,8 +110,4 @@ static BMSB: Mutex<NodeModel<Bmsb, RTController>> = Mutex::new(NodeModel::new(
 rig_model_abi!(BMSB, rig_runtime::node_abi);
 rig_model_fault_abi!();
 
-rig_yamcan_network!(
-    BMSB_CAN_NETWORK,
-    rust_model_generated,
-    yamcan
-);
+rig_yamcan_network!(BMSB_CAN_NETWORK, rust_model_generated);
