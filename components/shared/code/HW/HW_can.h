@@ -12,7 +12,7 @@
 // System Includes
 #include "HW.h"
 #include "HW_can_componentSpecific.h"
-#include "Yamcan.h"
+#include "YamcanNetwork.h"
 
 #if (MCU_STM32_PN == FDEFS_STM32_PN_STM32F103XB) || \
     (MCU_STM32_PN == FDEFS_STM32_PN_STM32F105)

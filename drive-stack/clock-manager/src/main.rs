@@ -141,8 +141,6 @@ fn main() -> Result<()> {
         bail!("--required-seconds must be at least 1");
     }
 
-    yamcan_clock::init_static();
-
     let iface_map = [(opts.iface.as_str(), yamcan_clock::Bus::Veh)];
     let binding = yamcan_clock::configure_iface(&opts.iface, &iface_map).map_err(|error| {
         anyhow::anyhow!("failed to configure yamcan for {}: {error}", opts.iface)
@@ -227,7 +225,8 @@ fn decode_message(
 
     match <yamcan_clock::GeneratedNetwork as NetworkDecoder>::decode_received_message(message) {
         yamcan_clock::MessageDecodeResult::Decoded(message) => Some(message),
-        yamcan_clock::MessageDecodeResult::Unhandled(_) => None,
+        yamcan_clock::MessageDecodeResult::Unhandled(_)
+        | yamcan_clock::MessageDecodeResult::Invalid(_, _) => None,
     }
 }
 

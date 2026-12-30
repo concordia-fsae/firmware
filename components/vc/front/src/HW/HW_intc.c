@@ -12,7 +12,7 @@
 
 #include "HW_tim.h"
 #include "HW_uart.h"
-#include "Yamcan.h"
+#include "YamcanNetwork.h"
 
 /******************************************************************************
  *                              E X T E R N S

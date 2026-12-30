@@ -14,7 +14,7 @@
 #include "ModuleDesc.h"
 
 #include "drv_inputAD.h"
-#include "Yamcan.h"
+#include "YamcanNetwork.h"
 
 /******************************************************************************
  *                              D E F I N E S

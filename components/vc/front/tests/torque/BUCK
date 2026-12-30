@@ -17,6 +17,7 @@ c_unit_test(
         "HW_tim_componentSpecific.h": "include/HW_tim_componentSpecific.h",
         "Module_componentSpecific.h": "include/Module_componentSpecific.h",
         "Yamcan.h": "include/Yamcan.h",
+        "YamcanNetwork.h": "include/Yamcan.h",
         "app_vehicleState_componentSpecific.h": "include/app_vehicleState_componentSpecific.h",
         "lib_nvm.h": "include/lib_nvm.h",
         "stm32f1xx.h": "include/stm32f1xx.h",

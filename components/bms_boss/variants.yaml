@@ -1,15 +1,4 @@
 variants:
-  0:
-    description: BMS Boss
-    options:
-      chipset: stm32f103xb
-    features:
-      selections:
-        - "#/components/shared/FeatureSels/BMS_FeatureSels.yaml"
-        - "#/components/shared/FeatureSels/STM32F103xB_FeatureSels.yaml"
-        - "#/components/shared/FeatureSels/APP_V1_FeatureSels.yaml"
-        - "FeatureSels.yaml"
-      overrides:
   1:
     description: BMS Boss
     options:

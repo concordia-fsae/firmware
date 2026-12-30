@@ -1,40 +1,11 @@
 messages:
   UDSCLIENT_vcrearUdsRequest:
     unrecorded: true
-  VCFRONT_pedalPosition:
-    sourceBuses: veh
-  VCFRONT_torqueManager:
-    sourceBuses: veh
-  BMSB_ioStatus:
-    sourceBuses: veh
-  PM100DX_criticalData:
-    sourceBuses: veh
-  BMSB_currentLimit:
-    sourceBuses: veh
-  PM100DX_temps1:
-    sourceBuses: veh
-  PM100DX_temps3AndTorqueShudder:
-    sourceBuses: veh
-  PM100DX_motorPositionInfo:
-    sourceBuses: veh
-  PM100DX_torqueAndTimerInfo:
-    sourceBuses: veh
-  PM100DX_currentInfo:
-    sourceBuses: veh
-  PM100DX_internalStates:
-    sourceBuses: veh
   UDSCLIENT_bmsbUdsRequest:
     sourceBuses: veh
     unrecorded: true
   PM100DX_faults:
     sourceBuses: veh
-  PM100DX_eepromResponse:
-    sourceBuses: veh
-  SWS_driverParamRequest:
-    sourceBuses: veh
-  TOOLING_mcEepromCommand:
-    sourceBuses: veh
-    unrecorded: true
 
 forwarding:
   - destBus: veh
@@ -43,23 +14,49 @@ forwarding:
       - TOOLING_mcEepromCommand
 
 signals:
+  VCFRONT_brakePosition:
+    sourceBuses: veh
+  VCFRONT_torqueRequest:
+    sourceBuses: veh
+  VCFRONT_torqueManagerState:
+    sourceBuses: veh
   VCFRONT_gear:
-    sourceBuses: veh
-  VCFRONT_raceMode:
-    sourceBuses: veh
-  VCPDU_vehicleState:
-    sourceBuses: veh
-  BMSB_packContactorState:
-    sourceBuses: veh
-  VCFRONT_axleSpeedFront:
     sourceBuses: veh
   VCFRONT_wheelSpeedFL:
     sourceBuses: veh
   VCFRONT_wheelSpeedFR:
     sourceBuses: veh
-  VCPDU_safetyReset:
-    sourceBuses: veh
   VCFRONT_vehicleSpeed:
     sourceBuses: veh
+  BMSB_bmsIMDReset:
+    sourceBuses: veh
+  BMSB_bmsStatusMem:
+    sourceBuses: veh
+  BMSB_imdStatusMem:
+    sourceBuses: veh
+  BMSB_maxDischarge:
+    sourceBuses: veh
+  BMSB_packContactorState:
+    sourceBuses: veh
   BMSB_packVoltage:
+    sourceBuses: veh
+  PM100DX_deltaResolverFiltered:
+    sourceBuses: veh
+  PM100DX_inverterEnableLockout:
+    sourceBuses: veh
+  PM100DX_motorSpeedCritical:
+    sourceBuses: veh
+  PM100DX_eepromAddress:
+    sourceBuses: veh
+  PM100DX_eepromCommand:
+    sourceBuses: veh
+  PM100DX_eepromDataRaw:
+    sourceBuses: veh
+  SWS_requestFluxWeakeningCurrentDec:
+    sourceBuses: veh
+  SWS_requestFluxWeakeningCurrentInc:
+    sourceBuses: veh
+  VCPDU_safetyReset:
+    sourceBuses: veh
+  VCPDU_vehicleState:
     sourceBuses: veh

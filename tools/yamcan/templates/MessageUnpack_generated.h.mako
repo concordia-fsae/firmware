@@ -1,173 +1,64 @@
-<%namespace file="message_unpack.mako" import = "*"/>\
 /*
- * MessageUnack_generated.h
- * Header for can message stuff
+ * MessageUnpack_generated.h
+ * Stateless frame identification and payload decoding.
  */
 
 #pragma once
 
-/******************************************************************************
- *                             I N C L U D E S
- ******************************************************************************/
-
-#include "NetworkDefines_generated.h"
-#include "CANTypes_generated.h"
-#include "YamcanTypes.h"
-#include "Utility.h"
-#include "SigRx.h"
-#include "YamcanShared.h"
-
- /******************************************************************************
- *                              D E F I N E S
- ******************************************************************************/
-
-#define CANRX_validate_func(bus, signal) (JOIN3(JOIN3(CANRX_,bus,_validate),_,signal))
-#define CANRX_validate(bus, signal) (CANRX_validate_func(bus, signal)())
-#define CANRX_validateDuplicate(bus, signal, nodeId) (JOIN3(JOIN3(CANRX_,bus,_validate),_,signal)(nodeId))
-#define CANRX_get_signal_func(bus, signal) (JOIN3(JOIN3(CANRX_,bus,_get),_,signal))
-#define CANRX_get_signal(bus, signal, val) CANRX_get_signal_func(bus, signal)(val)
-#define CANRX_get_signalDuplicate(bus, signal, val, nodeId) (JOIN3(JOIN3(CANRX_,bus,_get),_,signal))(val, nodeId)
-#define CANRX_get_signal_timeSinceLastMessageMS(bus, signal) (JOIN3(JOIN3(CANRX_,bus,_get),_,JOIN(signal,_timeSinceLastMessageMS)))()
-#define CANRX_get_rawMessage(bus, message) (JOIN3(JOIN3(CANRX_,bus,_rawMessage),_,message)())
-#define CANRX_get_bridgeWaiting(bus, message) (JOIN3(JOIN3(CANRX_,bus,_rawBridgeWaiting),_,message)())
-#define CANRX_set_bridgeWaiting(bus, message, val) (JOIN3(JOIN3(CANRX_,bus,_setRawBridgeWaiting),_,message)(val))
+#include "RxTypes_generated.h"
 
 /******************************************************************************
- *                           P U B L I C  V A R S
+ *                        R E C E I V E  I D  L I S T S
  ******************************************************************************/
 %for node in nodes:
   %for bus in node.on_buses:
-#define CANRX_${bus.upper()}_signals (g_yamcan->${bus}_signals)
-#define CANRX_${bus.upper()}_messages (g_yamcan->${bus}_messages)
-  %endfor
-%endfor
-%for node in nodes:
-  %for bus in node.on_buses:
 
-static const uint16_t CANRX_${bus.upper()}_unpackList[] = {
+static const uint16_t CANRX_${bus.upper()}_standardIds[] = {
     %for message in node.received_msgs:
-      %if bus in node.received_msgs[message].source_buses and node.received_msgs[message].id <= 0x7ff:
+      %if (bus, message) in node.rx_fields_by_source and node.received_msgs[message].id <= 0x7ff:
     CAN_${bus.upper()}_${message}_ID,
       %endif
     %endfor
 };
-static const uint32_t CANRX_${bus.upper()}_unpackListExtID[] = {
+static const uint32_t CANRX_${bus.upper()}_extendedIds[] = {
     %for message in node.received_msgs:
-      %if bus in node.received_msgs[message].source_buses and node.received_msgs[message].id > 0x7ff:
+      %if (bus, message) in node.rx_fields_by_source and node.received_msgs[message].id > 0x7ff:
     CAN_${bus.upper()}_${message}_ID,
       %endif
     %endfor
 };
-<%
-  length = 0
-  for message in node.received_msgs:
-    if bus in node.received_msgs[message].source_buses:
-      length += 1
-%>\
   %endfor
 %endfor
 
-/******************************************************************************
- *            P U B L I C  F U N C T I O N  P R O T O T Y P E S
- ******************************************************************************/
-
-void CANRX_init(void);
 %for node in nodes:
   %for bus in node.on_buses:
-void CANRX_${bus.upper()}_unpackMessage(const uint32_t id, const CAN_data_T *const m);
-  %endfor
-%endfor
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for signal in node.received_sigs:
 <%
-  signal_on_bus = any(
-    bus in node.received_msgs[msg].source_buses and signal in node.received_msgs[msg].signal_objs
-    for msg in node.received_msgs
-  )
+    prefix = f"CANRX_{bus.upper()}"
+    _, value_types = node.rx_value_layouts(bus)
+    emitted_unpackers = set()
 %>\
-      %if signal_on_bus:
-<%
-  duplicate = node.received_sigs[signal].message_ref.node_ref.duplicateNode
-  offset = node.received_sigs[signal].message_ref.node_ref.offset
-  if duplicate and offset != 0:
-    continue
-  sig_name = node.received_sigs[signal].message_ref.node_ref.name.upper() + '_' + signal.split('_')[1] if duplicate else node.received_sigs[signal].name
-  arg = ', uint8_t nodeId' if duplicate else ''
-  argNodeOnly = 'uint8_t nodeId' if duplicate else 'void'
-  if node.received_sigs[signal].discrete_values:
-    type = 'CAN_' + node.received_sigs[signal].discrete_values.name + '_E'
-  elif node.received_sigs[signal].is_boolean():
-    type = 'bool'
-  else:
-    type = node.received_sigs[signal].datatype.name
-%>\
-CANRX_MESSAGE_health_E CANRX_${bus.upper()}_get_${sig_name}(${type} * const val${arg});
-uint32_t CANRX_${bus.upper()}_get_${sig_name}_timeSinceLastMessageMS(${argNodeOnly});
-      %endif
+typedef enum
+{
+    ${prefix}_UNKNOWN = -1,
+    %for msg in node.rx_messages(bus):
+    ${prefix}_FRAME_${msg.name} = CAN_${bus.upper()}_${msg.name}_ID,
     %endfor
-  %endfor
-%endfor
+} ${prefix}_kind_E;
 
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for message in node.received_msgs:
-      %if bus in node.received_msgs[message].source_buses:
+${prefix}_kind_E ${prefix}_identify(uint32_t id);
+
+// unpack requires a complete payload. decodeFrame also checks DLC and checksum.
+
+    %for msg in node.rx_messages(bus):
 <%
-  duplicate = node.received_msgs[message].node_ref.duplicateNode
-  offset = node.received_msgs[message].node_ref.offset
-  if duplicate and offset != 0:
-    continue
-  msg_name = node.received_msgs[message].node_ref.name.upper() + '_' + message.split('_')[1] if duplicate else message
-  arg = ', uint8_t nodeId' if duplicate else ''
-  argNodeOnly = 'uint8_t nodeId' if duplicate else 'void'
-  index = '[nodeId]' if duplicate else ''
+    name = msg.name
+    fields = node.rx_value_fields(bus, msg)
 %>\
-
-CANRX_MESSAGE_health_E CANRX_${bus.upper()}_validate_${msg_name}(${argNodeOnly});
-void CANRX_${bus.upper()}_unpack_${msg_name}(CANRX_${bus.upper()}_signals_S* sigrx, CANRX_${bus.upper()}_messages_S* msgrx, const CAN_data_T *const m${arg});
+      %if fields and value_types[name] not in emitted_unpackers:
+<% emitted_unpackers.add(value_types[name]) %>\
+void ${prefix}_unpack_${value_types[name].removesuffix("_values_S")}(const uint8_t payload[${msg.length_bytes}U], ${prefix}_${value_types[name]} *values);
       %endif
-    %endfor
-  %endfor
-%endfor
-
-/******************************************************************************
- *                       P U B L I C  F U N C T I O N S
- ******************************************************************************/
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for message in node.received_msgs:
-        %if bus in node.received_msgs[message].source_buses and (node.received_msgs[message].fault_message or (bus, message) in node.bridged_rx_messages):
-<%
-  duplicate = node.received_msgs[message].node_ref.duplicateNode
-  offset = node.received_msgs[message].node_ref.offset
-  msg_name = node.received_msgs[message].node_ref.name.upper() + '_' + message.split('_')[1] if duplicate else message
-  index = f'[{offset}U]' if duplicate else ''
-%>\
-
-static inline CAN_data_T* CANRX_${bus.upper()}_rawMessage_${message}(void)
-{
-    return &CANRX_${bus.upper()}_messages.${msg_name}${index}.raw;
-}
-      %endif
-      %if bus in node.received_msgs[message].source_buses and (bus, message) in node.bridged_rx_messages:
-<%
-  duplicate = node.received_msgs[message].node_ref.duplicateNode
-  offset = node.received_msgs[message].node_ref.offset
-  msg_name = node.received_msgs[message].node_ref.name.upper() + '_' + message.split('_')[1] if duplicate else message
-  index = f'[{offset}U]' if duplicate else ''
-%>\
-
-static inline bool CANRX_${bus.upper()}_rawBridgeWaiting_${message}(void)
-{
-    return CANRX_${bus.upper()}_messages.${msg_name}${index}.new_message;
-}
-
-static inline void CANRX_${bus.upper()}_setRawBridgeWaiting_${message}(bool val)
-{
-    CANRX_${bus.upper()}_messages.${msg_name}${index}.new_message = val;
-}
-      %endif
+bool ${prefix}_decodeFrame_${name}(const uint8_t *payload, uint8_t len${f", {prefix}_{value_types[name]} *values" if fields else ""});
     %endfor
   %endfor
 %endfor

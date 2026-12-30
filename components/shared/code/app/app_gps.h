@@ -11,7 +11,7 @@
 
 #include "LIB_Types.h"
 #include "ModuleDesc.h"
-#include "Yamcan.h"
+#include "YamcanNetwork.h"
 
 /******************************************************************************
  *                             T Y P E D E F S

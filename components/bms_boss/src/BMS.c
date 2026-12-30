@@ -218,39 +218,30 @@ static void getSegmentStats(BMSB_S* bms, bool* workerBmsFault, bool* workerTempF
 
     for (uint8_t i = 0; i < CAN_DUPLICATENODE_BMSW_COUNT; i++)
     {
-        CAN_flag_E faultBMS     = 0U;
-        CAN_flag_E faultTemp    = 0U;
-        const bool worker_valid = CANRX_get_signalDuplicate(VEH, BMSW_faultBMS, &faultBMS, i) == CANRX_MESSAGE_VALID;
-        (void)CANRX_get_signalDuplicate(VEH, BMSW_faultTemp, &faultTemp, i);
-        if (worker_valid == false)
+        CANRX_VEH_BMSW_criticalData_values_S worker;
+        if (CANRX_get_messageDuplicate(VEH, BMSW_criticalData, &worker, i) != CANRX_MESSAGE_VALID)
         {
             continue;
         }
 
-        const bool worker_bms_fault  = faultBMS == CAN_FLAG_SET;
-        const bool worker_temp_fault = faultTemp == CAN_FLAG_SET;
+        const bool worker_bms_fault  = worker.BMSW_faultBMS == CAN_FLAG_SET;
+        const bool worker_temp_fault = worker.BMSW_faultTemp == CAN_FLAG_SET;
 
-        *workerBmsFault  |= worker_bms_fault;
-        *workerTempFault |= worker_temp_fault;
-        bms->fault       |= worker_bms_fault || worker_temp_fault;
+        *workerBmsFault              |= worker_bms_fault;
+        *workerTempFault             |= worker_temp_fault;
+        bms->fault                   |= worker_bms_fault || worker_temp_fault;
 
-        float32_t pack_voltage = 0.0f, max_voltage = 0.0f, min_voltage = 0.0f, max_temp = 0.0f;
-        UNUSED(CANRX_get_signalDuplicate(VEH, BMSW_segmentVoltage, &pack_voltage, i));
-        UNUSED(CANRX_get_signalDuplicate(VEH, BMSW_voltageMax, &max_voltage, i));
-        UNUSED(CANRX_get_signalDuplicate(VEH, BMSW_voltageMin, &min_voltage, i));
-        UNUSED(CANRX_get_signalDuplicate(VEH, BMSW_tempMax, &max_temp, i));
+        bms->pack_voltage_calculated += worker.BMSW_segmentVoltage;
 
-        bms->pack_voltage_calculated += pack_voltage;
-
-        bms->voltages.max             = (max_voltage > bms->voltages.max) ? max_voltage : bms->voltages.max;
-        bms->voltages.min             = (min_voltage < bms->voltages.min) ? min_voltage : bms->voltages.min;
-        bms->max_temp                 = (max_temp > bms->max_temp) ? max_temp : bms->max_temp;
+        bms->voltages.max             = (worker.BMSW_voltageMax > bms->voltages.max) ? worker.BMSW_voltageMax : bms->voltages.max;
+        bms->voltages.min             = (worker.BMSW_voltageMin < bms->voltages.min) ? worker.BMSW_voltageMin : bms->voltages.min;
+        bms->max_temp                 = (worker.BMSW_tempMax > bms->max_temp) ? worker.BMSW_tempMax : bms->max_temp;
     }
 
     bms->connected_segments = 0;
     for (uint8_t i = 0; i < CAN_DUPLICATENODE_BMSW_COUNT; i++)
     {
-        if (CANRX_validateDuplicate(VEH, BMSW_criticalData, i) == CANRX_MESSAGE_VALID)
+        if (CANRX_getHealthDuplicate(VEH, BMSW_criticalData, i) == CANRX_MESSAGE_VALID)
         {
             bms->connected_segments++;
         }
@@ -312,16 +303,6 @@ static bool checkBmsFaulted(void)
     {
         closeShutdown();
     }
-#if APP_VARIANT_ID == 0U
-    if (IMD_getState() == IMD_HEALTHY)
-    {
-        drv_outputAD_setDigitalActiveState(DRV_OUTPUTAD_DIGITAL_STATUS_IMD, DRV_IO_ACTIVE);
-    }
-    else
-    {
-        drv_outputAD_setDigitalActiveState(DRV_OUTPUTAD_DIGITAL_STATUS_IMD, DRV_IO_INACTIVE);
-    }
-#endif
 
     return openContactors;
 }
@@ -386,17 +367,17 @@ bool BMSB_initSOC(void)
 
 bool BMS_SFT_checkMCTimeout(void)
 {
-    return(CANRX_validate(VEH, PM100DX_criticalData) != CANRX_MESSAGE_VALID);
+    return(CANRX_getHealth(VEH, PM100DX_criticalData) != CANRX_MESSAGE_VALID);
 }
 
 bool BMS_SFT_checkBrusaChargerTimeout(void)
 {
-    return(CANRX_validate(VEH, BRUSA513_criticalData) != CANRX_MESSAGE_VALID);
+    return(CANRX_getHealth(VEH, BRUSA513_criticalData) != CANRX_MESSAGE_VALID);
 }
 
 bool BMS_SFT_checkElconChargerTimeout(void)
 {
-    return(CANRX_validate(PRIVBMS, ELCON_criticalData) != CANRX_MESSAGE_VALID);
+    return(CANRX_getHealth(PRIVBMS, ELCON_criticalData) != CANRX_MESSAGE_VALID);
 }
 
 bool BMS_stopCharging(void)

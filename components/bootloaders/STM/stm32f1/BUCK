@@ -12,7 +12,6 @@ variants = [
     BootloaderVariant(name = "bmsw3", variant_id = 3, has_updater = True, target = SupportedMicrocontrollers("f103")),
     BootloaderVariant(name = "bmsw4", variant_id = 4, has_updater = True, target = SupportedMicrocontrollers("f103")),
     BootloaderVariant(name = "bmsw5", variant_id = 5, has_updater = True, target = SupportedMicrocontrollers("f103")),
-    BootloaderVariant(name = "bmsb", variant_id = 10, has_updater = True, target = SupportedMicrocontrollers("f103")),
     BootloaderVariant(name = "bmsb", variant_id = 11, has_updater = True, target = SupportedMicrocontrollers("f105")),
     BootloaderVariant(name = "stw", variant_id = 20, has_updater = False, target = SupportedMicrocontrollers("f103")),
     BootloaderVariant(name = "sws", variant_id = 21, has_updater = False, target = SupportedMicrocontrollers("f103")),

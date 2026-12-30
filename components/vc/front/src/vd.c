@@ -11,8 +11,10 @@
 #include "lib_utility.h"
 #include "steeringAngle.h"
 #include "vd.h"
+#include "YamcanRx.h"
 
 #include <math.h>
+#include <string.h>
 
 /******************************************************************************
  *                              D E F I N E S
@@ -130,14 +132,12 @@ static void init(void)
 
 static void periodic_100Hz(void)
 {
-    float32_t       latAccel, lonAccel;
-    const bool      accelValid    = (CANRX_get_signal(VEH, VCPDU_lat, &latAccel) == CANRX_MESSAGE_VALID);
-
-    (void)CANRX_get_signal(VEH, VCPDU_lon, &lonAccel);
-    const float32_t steeringAngle = steeringAngle_getSteeringAngle();
+    CANRX_VEH_VCPDU_imuAccel_values_S accel;
+    const bool                        accelValid    = CANRX_get_message(VEH, VCPDU_imuAccel, &accel) == CANRX_MESSAGE_VALID;
+    const float32_t                   steeringAngle = steeringAngle_getSteeringAngle();
 
     setIntendedRadius(steeringAngle);
-    evaluateTireModel(accelValid, lonAccel, latAccel);
+    evaluateTireModel(accelValid, accel.VCPDU_lon, accel.VCPDU_lat);
 }
 
 /******************************************************************************

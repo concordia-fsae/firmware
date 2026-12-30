@@ -24,7 +24,7 @@ use crate::{
     Bus, BusBinding, Event, Filters, ForwardRoute, NetworkBus, ProcessedEvent, bus_descriptor,
     configure_yamcan_iface, format_processed_event, format_processed_event_line_protocol,
     forward_route_for_pair, forward_routes_from_bus, open_can_socket, process_event, recv_event,
-    send_can_frame, yamcan_init,
+    send_can_frame,
 };
 
 #[derive(Parser, Debug)]
@@ -873,7 +873,6 @@ pub fn run(bus: Bus) -> Result<(), Box<dyn std::error::Error>> {
     let iface_bus_map = [(iface.as_str(), bus)];
     let binding = configure_yamcan_iface(&iface, &iface_bus_map)?;
     let routes = forward_routes_from_bus(binding.bus);
-    yamcan_init();
 
     let filters = Filters::from_parts(&args.ids, &args.msgs, &args.sigs)?;
     print_filter_summary(&filters);

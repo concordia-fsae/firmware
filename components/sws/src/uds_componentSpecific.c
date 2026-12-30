@@ -27,7 +27,7 @@
 # include "ModuleDesc.h"
 # include "task.h"
 # include "Utility.h"
-# include "Yamcan.h"
+# include "YamcanNetwork.h"
 
 // system includes
 # include <string.h>

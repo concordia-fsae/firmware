@@ -1,217 +1,96 @@
-<%namespace file="message_unpack.mako" import = "*"/>\
+<%namespace file="message_unpack.mako" import="payload_decoders, expected_checksum"/>\
 /*
  * MessageUnpack_generated.c
- * Header for can message stuff
+ * Stateless frame identification and payload decoding.
  */
 
-/******************************************************************************
- *                             I N C L U D E S
- ******************************************************************************/
-
 #include "MessageUnpack_generated.h"
-#include "SigRx.h"
-#include "YamcanConfig.h"
-#include "string.h"
 
-/******************************************************************************
- *                       P U B L I C  F U N C T I O N S
- ******************************************************************************/
+<%payload_decoders(nodes, frame=True)%>\
 %for node in nodes:
   %for bus in node.on_buses:
-
-void CANRX_${bus.upper()}_unpackMessage(const uint32_t id, const CAN_data_T *const m)
-{
 <%
-  contains_message = False
+    prefix = f"CANRX_{bus.upper()}"
+    _, value_types = node.rx_value_layouts(bus)
+    emitted_unpackers = set()
 %>\
-    %for message in node.received_msgs:
-      %if bus in node.received_msgs[message].source_buses:
-<% 
-contains_message = True 
-%>\
-      %endif
+${prefix}_kind_E ${prefix}_identify(uint32_t id)
+{
+    switch (id)
+    {
+    %for msg in node.rx_messages(bus):
+        case ${prefix}_FRAME_${msg.name}:
     %endfor
-    %if not contains_message:
-    UNUSED(m);
+    %if any(node.rx_messages(bus)):
+            return (${prefix}_kind_E)id;
     %endif
-    switch(id)
-    {
-    %for message in node.received_msgs:
-      %if bus in node.received_msgs[message].source_buses:
-        case CAN_${bus.upper()}_${message}_ID:
-        %if node.received_msgs[message].node_ref.duplicateNode:
-            CANRX_${bus.upper()}_unpack_${node.received_msgs[message].node_ref.name.upper()}_${node.received_msgs[message].name.split('_')[1]}(&CANRX_${bus.upper()}_signals, &CANRX_${bus.upper()}_messages, m, ${node.received_msgs[message].node_ref.offset});
-        %else:
-            CANRX_${bus.upper()}_unpack_${node.received_msgs[message].name}(&CANRX_${bus.upper()}_signals, &CANRX_${bus.upper()}_messages, m);
-        %endif
-            break;
-
-      %endif
-    %endfor
         default:
-            // Do nothing
-            break;
+            return ${prefix}_UNKNOWN;
     }
 }
-    %for signal in node.received_sigs:
+
+    %for msg in node.rx_messages(bus):
 <%
-  signal_on_bus = any(
-    bus in node.received_msgs[msg].source_buses and signal in node.received_msgs[msg].signal_objs
-    for msg in node.received_msgs
-  )
+    name = msg.name
+    fields = node.rx_value_fields(bus, msg)
+    if fields:
+        unpack_name = value_types[name].removesuffix("_values_S")
+    def decoder(field):
+        return f"{prefix}_decode_{unpack_name}_{field.get_name_nodeless()}"
 %>\
-      %if signal_on_bus:
+      %if fields and value_types[name] not in emitted_unpackers:
+<% emitted_unpackers.add(value_types[name]) %>\
+void ${prefix}_unpack_${unpack_name}(const uint8_t payload[${msg.length_bytes}U], ${prefix}_${value_types[name]} *values)
+{
+        %for field in fields:
 <%
-  duplicate = node.received_sigs[signal].message_ref.node_ref.duplicateNode
-  if duplicate and node.received_sigs[signal].message_ref.node_ref.offset != 0:
-    continue
-  arg = ', uint8_t nodeId' if duplicate else ''
-  index = '[nodeId]' if duplicate else ''
-  nodeStr = 'nodeId' if duplicate else ''
-  sig_name = node.received_sigs[signal].name if not duplicate else node.received_sigs[signal].message_ref.node_ref.name.upper() + '_' + signal.split('_')[1]
-  msg_name = node.received_sigs[signal].message_ref.name if not duplicate else node.received_sigs[signal].message_ref.node_ref.name.upper() + '_' + node.received_sigs[signal].message_ref.name.split('_')[1]
+    args = f"payload, {field.start_bit}U"
+    convert = decoder(field)
+    value = f"{convert}_fromRaw({convert}_raw({args}))" if field is msg.checksum_sig else f"{convert}({args})"
 %>\
-            %if node.received_sigs[signal].discrete_values:
-
-CANRX_MESSAGE_health_E CANRX_${bus.upper()}_get_${sig_name}(CAN_${node.received_sigs[signal].discrete_values.name}_E * const val${arg})
-{
-            %elif node.received_sigs[signal].is_boolean():
-
-CANRX_MESSAGE_health_E CANRX_${bus.upper()}_get_${sig_name}(bool * const val${arg}) 
-{
-            %else:
-
-CANRX_MESSAGE_health_E CANRX_${bus.upper()}_get_${sig_name}(${node.received_sigs[signal].datatype.name} * const val${arg})
-{
-            %endif
-    *val = CANRX_${bus.upper()}_signals.${sig_name}${index};
-
-    CANRX_MESSAGE_health_E health = CANRX_${bus.upper()}_validate_${msg_name}(${nodeStr});
-
-    return health;
+    values->${msg.rx_name(field.name)} = ${value};
+        %endfor
 }
+
       %endif
-    %endfor
-  %endfor
-%endfor
-
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for message in node.received_msgs:
-      %if bus in node.received_msgs[message].source_buses:
-<%
-  duplicate = node.received_msgs[message].node_ref.duplicateNode
-  if duplicate and node.received_msgs[message].node_ref.offset != 0:
-    continue
-  arg = 'uint8_t nodeId' if duplicate else 'void'
-  index = '[nodeId]' if duplicate else ''
-  msg_name = node.received_msgs[message].name if not duplicate else node.received_msgs[message].node_ref.name.upper() + '_' + node.received_msgs[message].name.split('_')[1]
-%>\
-
-CANRX_MESSAGE_health_E CANRX_${bus.upper()}_validate_${msg_name}(${arg})
+bool ${prefix}_decodeFrame_${name}(const uint8_t *payload, uint8_t len${f", {prefix}_{value_types[name]} *values" if fields else ""})
 {
-    CANRX_MESSAGE_health_E ret = CANRX_MESSAGE_SNA;
-
-    if (CANRX_${bus.upper()}_messages.${msg_name}${index}.timestamp == 0U)
+    if (len < ${msg.length_bytes}U || len > 8U)
     {
-        // Stays SNA
+        return false;
     }
-    if (CANRX_${bus.upper()}_messages.${msg_name}${index}.timestamp < (YAMCAN_GET_TIME_MS() - ${int(node.received_msgs[message].timeout_period_ms)}U))
+      %if msg.checksum_sig:
+    const uint64_t checksum = ${decoder(msg.checksum_sig)}_raw(payload, ${msg.checksum_sig.start_bit}U);
+    if (checksum != ${expected_checksum(bus, msg, "payload")})
     {
-        ret = CANRX_MESSAGE_MIA;
+        return false;
     }
-    else
-    {
-        ret = CANRX_MESSAGE_VALID;
-    }
-
-    return ret;
-}
       %endif
-    %endfor
-  %endfor
-%endfor
-
-%for node in nodes:
-  %for bus in node.on_buses:
-    %for message in node.received_msgs:
-      %if bus in node.received_msgs[message].source_buses:
-<%
-  duplicate = node.received_msgs[message].node_ref.duplicateNode
-  offset = node.received_msgs[message].node_ref.offset
-  if duplicate and offset != 0:
-    continue
-  msg_name = node.received_msgs[message].node_ref.name.upper() + '_' + message.split('_')[1] if duplicate else message
-  arg = ', uint8_t nodeId' if duplicate else ''
-  argNodeOnly = 'uint8_t nodeId' if duplicate else 'void'
-  index = '[nodeId]' if duplicate else ''
-%>\
-
-void CANRX_${bus.upper()}_unpack_${msg_name}(CANRX_${bus.upper()}_signals_S* sigrx, CANRX_${bus.upper()}_messages_S* msgrx, const CAN_data_T *const m${arg})
-{
-    UNUSED(sigrx); UNUSED(msgrx); UNUSED(m); // For messages with unrecorded signals (Immediately processed at the CAN Layer)
-    bool valid = true;
-            %if node.received_msgs[message].counter_sig is not None:
-
-    uint8_t oldCount = sigrx->${node.received_msgs[message].counter_sig.message_ref.node_ref.name.upper()}_${node.received_msgs[message].counter_sig.name.split('_')[1]}${index};
-<%make_sigunpack(bus, node, node.received_msgs[message].counter_sig, duplicate)%>\
-    if ((sigrx->${node.received_msgs[message].counter_sig.message_ref.node_ref.name.upper()}_${node.received_msgs[message].counter_sig.name.split('_')[1]}${index} == oldCount + 1) ||
-        ((oldCount == ${2**(node.received_msgs[message].counter_sig.native_representation.bit_width) - 1}U) &&
-         (sigrx->${node.received_msgs[message].counter_sig.message_ref.node_ref.name.upper()}_${node.received_msgs[message].counter_sig.name.split('_')[1]}${index} == 0U)))
-    {
-        // Stays valid
-    }
-    else
-    {
-        valid = false;
-    }
-            %endif
-            %if node.received_msgs[message].checksum_sig is not None:
-
-<%make_sigunpack(bus, node, node.received_msgs[message].checksum_sig, duplicate)%>\
-    uint32_t calculated_checksum = CAN_${bus.upper()}_${node.received_msgs[message].name}_CRC;
-    // Clear checksum bits after unpacking prior to calculation
-    CAN_data_T tmp_msg = *m;
-    tmp_msg.u64 &= ~((uint64_t)${2**(node.received_msgs[message].checksum_sig.native_representation.bit_width) - 1}U << ${node.received_msgs[message].checksum_sig.start_bit});
-    for (uint8_t i = 0; i < ${node.received_msgs[message].length_bytes}U; i++)
-    {
-        calculated_checksum += tmp_msg.u8[i];
-    }
-
-    if ((${2**(node.received_msgs[message].checksum_sig.native_representation.bit_width) - 1}U & calculated_checksum) != tmp_${node.received_msgs[message].checksum_sig.name})
-    {
-        valid = false;
-    }
-            %endif
-
-    if (valid == false)
-    {
-        return;
-    }
-
-            %for signal in node.received_msgs[message].signals:
-              %if signal in node.received_sigs:
-                %if signal in node.received_sigs and node.received_msgs[message].checksum_sig is None and node.received_msgs[message].counter_sig is None:
-<%make_sigunpack(bus, node, node.received_msgs[message].signal_objs[signal], duplicate)%>\
-                %elif node.received_msgs[message].counter_sig != None:
-                  %if node.received_msgs[message].counter_sig.name != signal:
-<%make_sigunpack(bus, node, node.received_msgs[message].signal_objs[signal], duplicate)%>\
-                  %endif
-                %elif node.received_msgs[message].checksum_sig != None:
-                  %if node.received_msgs[message].checksum_sig.name != signal:
-<%make_sigunpack(bus, node, node.received_msgs[message].signal_objs[signal], duplicate)%>\
-                  %endif
-                %endif
-              %endif
-            %endfor
-    msgrx->${node.received_msgs[message].node_ref.name.upper()}_${node.received_msgs[message].name.split('_')[1]}${index}.timestamp = YAMCAN_GET_TIME_MS();
-            %if (bus, message) in node.bridged_rx_messages or node.received_msgs[message].fault_message:
-    msgrx->${node.received_msgs[message].node_ref.name.upper()}_${node.received_msgs[message].name.split('_')[1]}${index}.raw = *m;
-            %endif
-            %if (bus, message) in node.bridged_rx_messages:
-    msgrx->${node.received_msgs[message].node_ref.name.upper()}_${node.received_msgs[message].name.split('_')[1]}${index}.new_message = true;
-            %endif
+      %if not fields and not msg.checksum_sig:
+    (void)payload;
+      %endif
+      %if fields:
+    ${prefix}_unpack_${unpack_name}(payload, values);
+      %endif
+    return true;
 }
+
+      %if rust_codegen and any(field.discrete_values for field in fields):
+// A C enum can be short on firmware. Pass its value to Rust as an integer.
+bool ${prefix}_decodeFrame_${name}_rust(const uint8_t *payload, uint8_t len,
+        ${", ".join(("int32_t" if f.discrete_values else f.c_type) + " *" + msg.rx_name(f.name) for f in fields)})
+{
+    ${prefix}_${value_types[name]} values;
+    if (!${prefix}_decodeFrame_${name}(payload, len, &values))
+    {
+        return false;
+    }
+        %for field in fields:
+    *${msg.rx_name(field.name)} = values.${msg.rx_name(field.name)};
+        %endfor
+    return true;
+}
+
       %endif
     %endfor
   %endfor

@@ -9,7 +9,7 @@ GPS_SOURCES = [
 ]
 GPS_HEADERS = {name: "include/" + name for name in [
     "BuildDefines.h", "test_lwgps_crc.h", "HW_uart.h", "HW_tim.h", "HW_gpio.h",
-    "drv_outputAD.h", "app_faultManager.h", "Yamcan.h",
+    "drv_outputAD.h", "app_faultManager.h", "YamcanNetwork.h",
 ]} | {
     "lwgps/lwgps.h": "//embedded/libs:lwgps[lwgps/src/include/lwgps/lwgps.h]",
     "lwgps.h": "//embedded/libs:lwgps[lwgps/src/include/lwgps/lwgps.h]",

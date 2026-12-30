@@ -15,15 +15,16 @@ messages:
     sourceBuses: veh
   BMSW7_criticalData:
     sourceBuses: veh
-  BRUSA513_criticalData:
-    sourceBuses: veh
   ELCON_criticalData:
     sourceBuses: privbms
-  PM100DX_criticalData:
-    sourceBuses: veh
+    unrecorded: true
   UDSCLIENT_bmsbUdsRequest:
-    sourceBuses: veh
+    sourceBuses: [veh, privbms]
     unrecorded: true
 signals:
+  BRUSA513_dcBusVoltage:
+    sourceBuses: veh
+  PM100DX_tractiveSystemVoltage:
+    sourceBuses: veh
   VCREAR_requestContactorsOpen:
     sourceBuses: veh

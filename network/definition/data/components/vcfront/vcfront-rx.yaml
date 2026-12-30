@@ -1,19 +1,71 @@
 messages:
   UDSCLIENT_vcfrontUdsRequest:
-    sourceBuses: veh
+    sourceBuses: [veh, nose]
     unrecorded: true
-  SWS_driverRequest:
-    sourceBuses: veh
-  VCPDU_imuAccel:
-    sourceBuses: veh
-  SWS_driverParamRequest:
-    sourceBuses: veh
   VCREAR_faults:
     sourceBuses: veh
 signals:
+  SWS_requestAppsBypass:
+    sourceBuses: veh
+  SWS_requestCalibSteerAngle:
+    sourceBuses: veh
+  SWS_requestLaunchControl:
+    sourceBuses: veh
+  SWS_requestPreloadTorqueDec:
+    sourceBuses: veh
+  SWS_requestPreloadTorqueInc:
+    sourceBuses: veh
+  SWS_requestRaceMode:
+    sourceBuses: veh
+  SWS_requestRegenEnabled:
+    sourceBuses: veh
+  SWS_requestReverse:
+    sourceBuses: veh
+  SWS_requestSlipDec:
+    sourceBuses: veh
+  SWS_requestSlipInc:
+    sourceBuses: veh
+  SWS_requestTcILimDec:
+    sourceBuses: veh
+  SWS_requestTcILimInc:
+    sourceBuses: veh
+  SWS_requestTcKdDec:
+    sourceBuses: veh
+  SWS_requestTcKdInc:
+    sourceBuses: veh
+  SWS_requestTcKiDec:
+    sourceBuses: veh
+  SWS_requestTcKiInc:
+    sourceBuses: veh
+  SWS_requestTcKpDec:
+    sourceBuses: veh
+  SWS_requestTcKpInc:
+    sourceBuses: veh
+  SWS_requestTcMappingDec:
+    sourceBuses: veh
+  SWS_requestTcMappingInc:
+    sourceBuses: veh
+  SWS_requestTcMaxLimDec:
+    sourceBuses: veh
+  SWS_requestTcMaxLimInc:
+    sourceBuses: veh
+  SWS_requestTcTLeakMsDec:
+    sourceBuses: veh
+  SWS_requestTcTLeakMsInc:
+    sourceBuses: veh
+  SWS_requestTcTireModelLimit:
+    sourceBuses: veh
+  SWS_requestTorqueDec:
+    sourceBuses: veh
+  SWS_requestTorqueInc:
+    sourceBuses: veh
+  SWS_requestTractionControl:
+    sourceBuses: veh
   VCPDU_vehicleState:
     sourceBuses: veh
   VCPDU_lon:
+    sourceBuses: veh
+  VCPDU_lat:
     sourceBuses: veh
   VCPDU_anglePitch:
     sourceBuses: veh
@@ -22,10 +74,6 @@ signals:
   BMSB_imdStatusMem:
     sourceBuses: veh
   VCREAR_axleSpeedRear:
-    sourceBuses: veh
-  VCREAR_wheelSpeedRL:
-    sourceBuses: veh
-  VCREAR_wheelSpeedRR:
     sourceBuses: veh
   VCPDU_safetyReset:
     sourceBuses: veh

@@ -9,21 +9,24 @@
 #include <math.h>
 #include <string.h>
 
-static uint32_t                 stubTimeMs;
-static float32_t                stubAcceleratorPosition;
-static float32_t                stubBrakePosition;
-static bppc_state_E             stubBppcState;
-static app_vehicleState_state_E stubVehicleState;
-static float32_t                stubVehicleSpeed;
-static float32_t                stubRearAxleSlip;
-static CAN_digitalStatus_E      stubDigitalSignals[32U];
-static bool                     stubFaults[FM_FAULT_COUNT];
-static CANRX_rawMessage_S       stubRawMessage;
+static uint32_t                             stubTimeMs;
+static float32_t                            stubAcceleratorPosition;
+static float32_t                            stubBrakePosition;
+static bppc_state_E                         stubBppcState;
+static app_vehicleState_state_E             stubVehicleState;
+static float32_t                            stubVehicleSpeed;
+static float32_t                            stubRearAxleSlip;
+static CANRX_VEH_SWS_driverRequest_values_S stubDriverRequests;
+static CANRX_MESSAGE_health_E               stubDriverHealth;
+static unsigned                             driverReads;
+static unsigned                             paramReads;
+static bool                                 stubFaults[FM_FAULT_COUNT];
+static CANRX_rawMessage_S                   stubRawMessage;
 
-extern const ModuleDesc_S       torque_desc;
+extern const ModuleDesc_S                   torque_desc;
 
-nvm_tcParamState_S              tcParamState_data;
-nvm_tcPid_S                     tcPid_data;
+nvm_tcParamState_S                          tcParamState_data;
+nvm_tcPid_S                                 tcPid_data;
 
 static void setDefaultCustomPid(void)
 {
@@ -44,13 +47,13 @@ static void run100Hz(void)
 
 static void enterRaceMode(void)
 {
-    stubBrakePosition                       = 0.2f;
-    stubVehicleSpeed                        = 0.0f;
-    stubDigitalSignals[SWS_requestRaceMode] = CAN_DIGITALSTATUS_ON;
+    stubBrakePosition                      = 0.2f;
+    stubVehicleSpeed                       = 0.0f;
+    stubDriverRequests.SWS_requestRaceMode = CAN_DIGITALSTATUS_ON;
     run100Hz();
 
-    stubDigitalSignals[SWS_requestRaceMode] = CAN_DIGITALSTATUS_OFF;
-    stubBrakePosition                       = 0.0f;
+    stubDriverRequests.SWS_requestRaceMode = CAN_DIGITALSTATUS_OFF;
+    stubBrakePosition                      = 0.0f;
     run100Hz();
 
     TEST_ASSERT_EQUAL(RACEMODE_ENABLED, torque_getRaceMode());
@@ -59,7 +62,7 @@ static void enterRaceMode(void)
 static void enableTractionControl(void)
 {
     enterRaceMode();
-    stubDigitalSignals[SWS_requestTractionControl] = CAN_DIGITALSTATUS_ON;
+    stubDriverRequests.SWS_requestTractionControl = CAN_DIGITALSTATUS_ON;
 }
 
 void setUp(void)
@@ -71,11 +74,14 @@ void setUp(void)
     stubVehicleState        = VEHICLESTATE_TS_RUN;
     stubVehicleSpeed        = 10.0f;
     stubRearAxleSlip        = 0.0f;
-    memset(stubDigitalSignals, 0x00, sizeof(stubDigitalSignals));
-    memset(stubFaults,         0x00, sizeof(stubFaults));
-    memset(&stubRawMessage,    0x00, sizeof(stubRawMessage));
-    memset(&tcParamState_data, 0x00, sizeof(tcParamState_data));
-    memset(&tcPid_data,        0x00, sizeof(tcPid_data));
+    driverReads             = 0U;
+    paramReads              = 0U;
+    stubDriverHealth        = CANRX_MESSAGE_VALID;
+    memset(&stubDriverRequests, 0x00, sizeof(stubDriverRequests));
+    memset(stubFaults,          0x00, sizeof(stubFaults));
+    memset(&stubRawMessage,     0x00, sizeof(stubRawMessage));
+    memset(&tcParamState_data,  0x00, sizeof(tcParamState_data));
+    memset(&tcPid_data,         0x00, sizeof(tcPid_data));
     setDefaultCustomPid();
 
     torque_desc.moduleInit();
@@ -83,6 +89,20 @@ void setUp(void)
 
 void tearDown(void)
 {
+}
+
+CANRX_MESSAGE_health_E stubMessage_SWS_driverRequest(CANRX_VEH_SWS_driverRequest_values_S* message)
+{
+    driverReads++;
+    *message = stubDriverRequests;
+    return stubDriverHealth;
+}
+
+CANRX_MESSAGE_health_E stubMessage_SWS_driverParamRequest(CANRX_VEH_SWS_driverParamRequest_values_S* message)
+{
+    paramReads++;
+    *message = (CANRX_VEH_SWS_driverParamRequest_values_S){ 0 };
+    return CANRX_MESSAGE_SNA;
 }
 
 CANRX_MESSAGE_health_E CANRX_get_signal(CAN_bus_E bus, CAN_signal_E signal, void* value)
@@ -97,15 +117,8 @@ CANRX_MESSAGE_health_E CANRX_get_signal(CAN_bus_E bus, CAN_signal_E signal, void
             return CANRX_MESSAGE_VALID;
 
         default:
-            *((CAN_digitalStatus_E*)value) = stubDigitalSignals[signal];
-            return CANRX_MESSAGE_VALID;
+            return CANRX_MESSAGE_SNA;
     }
-}
-
-CANRX_MESSAGE_health_E CANRX_get_signal_digitalSna(CAN_digitalStatus_E* status)
-{
-    *status = CAN_DIGITALSTATUS_SNA;
-    return CANRX_MESSAGE_SNA;
 }
 
 CANRX_rawMessage_S* CANRX_get_rawMessage(CAN_bus_E bus, CAN_message_E message)
@@ -186,6 +199,29 @@ float32_t vd_getMaxLonTireForce(wheel_E wheel)
 {
     (void)wheel;
     return 10000.0f;
+}
+
+void test_driver_snapshot_keeps_per_control_health_policy(void)
+{
+    stubBrakePosition                              = 0.2f;
+    stubVehicleSpeed                               = 0.0f;
+    stubDriverRequests.SWS_requestRaceMode         = CAN_DIGITALSTATUS_ON;
+    stubDriverRequests.SWS_requestTcTireModelLimit = CAN_DIGITALSTATUS_ON;
+
+    stubDriverHealth                               = CANRX_MESSAGE_SNA;
+    run100Hz();
+    TEST_ASSERT_EQUAL(RACEMODE_PIT, torque_getRaceMode());
+
+    stubDriverHealth = CANRX_MESSAGE_MIA;
+    run100Hz();
+    TEST_ASSERT_EQUAL(RACEMODE_ENABLED, torque_getRaceMode());
+    TEST_ASSERT_FALSE(tc_isParamEnabled(PARAMSTATE_TC_TIRE_MODEL_LIMIT));
+
+    stubDriverHealth = CANRX_MESSAGE_VALID;
+    run100Hz();
+    TEST_ASSERT_TRUE(tc_isParamEnabled(PARAMSTATE_TC_TIRE_MODEL_LIMIT));
+    TEST_ASSERT_EQUAL_UINT(3U, driverReads);
+    TEST_ASSERT_EQUAL_UINT(3U, paramReads);
 }
 
 void test_traction_control_inactive_when_not_requested(void)
@@ -298,6 +334,7 @@ void test_corrupt_integral_limit_cannot_reduce_more_than_all_torque(void)
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_driver_snapshot_keeps_per_control_health_policy);
     RUN_TEST(test_traction_control_inactive_when_not_requested);
     RUN_TEST(test_traction_control_reduction_caps_to_configured_limit);
     RUN_TEST(test_nan_slip_is_reported_as_zero_and_does_not_reduce_torque);

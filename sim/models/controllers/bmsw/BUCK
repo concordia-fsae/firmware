@@ -67,7 +67,7 @@ rig_embedded_controller_model(
         "YamcanShared",
     ],
     enum_headers = [
-        "CANTypes_generated.h",
+        "YamcanNetwork.h",
         "HW_gpio_componentSpecific.h",
         "HW_MAX14921.h",
         "drv_inputAD_componentSpecific.h",
