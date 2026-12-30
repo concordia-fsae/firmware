@@ -11,6 +11,7 @@
 
 #include "FreeRTOS_types.h"
 #include "FreeRTOSConfig.h"
+#include <stdint.h>
 
 
 /******************************************************************************
@@ -49,6 +50,7 @@ typedef struct
  ******************************************************************************/
 
 void              RTOS_SWI_Init(void);
+uint8_t           SWI_getCanUsage(void);
 
 RTOS_swiHandle_T* SWI_create(RTOS_swiPri_E priority, RTOS_swiFn_t handler);
 

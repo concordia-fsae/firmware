@@ -19,6 +19,12 @@ messages:
     sourceBuses: veh
     template: rtosTaskInfo
 
+  rtosCpuUsage:
+    description: Cumulative RTOS task CPU usage
+    id: 0x584
+    sourceBuses: veh
+    template: rtosCpuUsage
+
   inputDebugStatus:
     description: Status of all SWS inputs and debounce states
     id: 0x599

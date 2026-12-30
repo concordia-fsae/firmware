@@ -26,6 +26,12 @@ messages:
       taskIterations1kHz:
         template: count9Bit
         description: 1kHz total runtime iterations
+  rtosCpuUsage:
+    cycleTimeMs: 1000
+    signals:
+      canSwiCpuUsage:
+        template: percentage
+        description: Combined CAN RX and TX SWI usage
   rtosTaskMemInfo:
     cycleTimeMs: 1000
     signals:

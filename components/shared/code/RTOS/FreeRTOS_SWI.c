@@ -207,3 +207,13 @@ void SWI_enable(void)
 {
     taskEXIT_CRITICAL();
 }
+
+// CAN RX and TX share one priority-zero task. Interrupt time charged by
+// FreeRTOS to the interrupted task remains part of its runtime.
+uint8_t SWI_getCanUsage(void)
+{
+    const TaskHandle_t task  = rtos.swiTasks[RTOS_SWI_PRI_0].handle;
+    const uint32_t     usage = (task != NULL) ? ulTaskGetRunTimePercent(task) : 0U;
+
+    return (usage <= 100U) ? (uint8_t)usage : 0U;
+}

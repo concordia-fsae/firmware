@@ -24,6 +24,7 @@
 #define tx_taskUsage100Hz()         (Module_getTotalRuntimePercentage(MODULE_100Hz_TASK))
 #define tx_taskUsage10Hz()          (Module_getTotalRuntimePercentage(MODULE_10Hz_TASK))
 #define tx_taskUsage1Hz()           (Module_getTotalRuntimePercentage(MODULE_1Hz_TASK))
+#define tx_canSwiCpuUsage()         (Module_getTotalRuntimePercentage(MODULE_CAN_SWI_TASK))
 #define tx_taskIterations1kHz()     ((uint16_t)Module_getTotalRuntimeIterations(MODULE_1kHz_TASK))
 #define tx_taskIterations100Hz()    ((uint16_t)Module_getTotalRuntimeIterations(MODULE_100Hz_TASK))
 #define tx_taskIterations10Hz()     ((uint16_t)Module_getTotalRuntimeIterations(MODULE_10Hz_TASK))
@@ -55,6 +56,7 @@ typedef enum
     MODULE_100Hz_TASK,
     MODULE_1kHz_TASK,
     MODULE_IDLE_TASK,
+    MODULE_CAN_SWI_TASK,
     MODULE_TASK_CNT,
 } Module_taskSpeeds_E;
 
