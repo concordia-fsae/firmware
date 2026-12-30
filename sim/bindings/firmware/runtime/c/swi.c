@@ -1,6 +1,12 @@
 #include "runtime_state.h"
 #include "swi.h"
 
+uint8_t SWI_getCanUsage(void)
+{
+    // No scheduled FreeRTOS tasks in the host simulation.
+    return 0U;
+}
+
 void RTOS_SWI_Init(void)
 {
 }

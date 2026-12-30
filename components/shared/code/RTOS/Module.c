@@ -17,6 +17,7 @@
 
 // FreeRTOS Includes
 #include "FreeRTOS.h"
+#include "FreeRTOS_SWI.h"
 #include "task.h"
 
 /**< Other Includes */
@@ -187,9 +188,10 @@ void Module_1Hz_TSK(void)
         }
     }
 
-    stats[MODULE_1Hz_TASK].total_percentage = (uint8_t)ulTaskGetRunTimePercent(NULL);
+    stats[MODULE_1Hz_TASK].total_percentage     = (uint8_t)ulTaskGetRunTimePercent(NULL);
+    stats[MODULE_CAN_SWI_TASK].total_percentage = SWI_getCanUsage();
     stats[MODULE_1Hz_TASK].iterations++;
-    stats[MODULE_1Hz_TASK].stack_left       = (uint16_t)uxTaskGetStackHighWaterMark(NULL);
+    stats[MODULE_1Hz_TASK].stack_left           = (uint16_t)uxTaskGetStackHighWaterMark(NULL);
 }
 
 /**

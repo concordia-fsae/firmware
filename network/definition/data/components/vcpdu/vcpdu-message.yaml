@@ -36,6 +36,12 @@ messages:
     sourceBuses: veh
     template: rtosTaskInfo
 
+  rtosCpuUsage:
+    description: Cumulative RTOS task CPU usage
+    id: 0x583
+    sourceBuses: veh
+    template: rtosCpuUsage
+
   rtosTaskMemInfo:
     description: VCPDU rtos task stack usage information
     id: 0x5a1
