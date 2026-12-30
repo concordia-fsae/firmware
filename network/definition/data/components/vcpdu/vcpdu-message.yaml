@@ -40,7 +40,14 @@ messages:
     description: Cumulative RTOS task CPU usage
     id: 0x583
     sourceBuses: veh
-    template: rtosCpuUsage
+    cycleTimeMs: 1000
+    signals:
+      canSwiCpuUsage:
+        template: percentage
+        description: Combined CAN RX and TX SWI usage
+      crashSensorCpuUsage:
+        template: percentage
+        description: Dedicated crash sensor task usage
 
   rtosTaskMemInfo:
     description: VCPDU rtos task stack usage information

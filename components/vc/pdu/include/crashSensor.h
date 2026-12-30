@@ -45,6 +45,7 @@ void                   crashSensor_task(void);
 crashSensor_state_E    crashSensor_getState(void);
 CAN_crashSensorState_E crashSensor_getStateCAN(void);
 float32_t              crashSensor_getTrippedAcceleration(void);
+uint8_t                crashSensor_getCpuUsage(void);
 float32_t              crashSensor_getMaxAcceleration(void);
 
 void                   crashSensor_notifyFromImu(void);

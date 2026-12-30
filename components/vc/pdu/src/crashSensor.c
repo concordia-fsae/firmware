@@ -234,6 +234,13 @@ void crashSensor_task(void)
     }
 }
 
+uint8_t crashSensor_getCpuUsage(void)
+{
+    const uint32_t usage = (crashSensorTaskHandle != NULL) ? ulTaskGetRunTimePercent(crashSensorTaskHandle) : 0U;
+
+    return (usage <= 100U) ? (uint8_t)usage : 0U;
+}
+
 void crashSensor_notifyFromImu(void)
 {
     if (crashSensorTaskHandle != NULL)
