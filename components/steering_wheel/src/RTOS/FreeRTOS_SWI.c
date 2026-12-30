@@ -208,3 +208,35 @@ void SWI_enable(void)
 {
     taskEXIT_CRITICAL();
 }
+
+// TIM4 provides microseconds within the current HAL millisecond.
+uint32_t STW_readRuntimeCounter(void)
+{
+    uint32_t ms;
+    uint32_t us;
+
+    do
+    {
+        ms = HAL_GetTick();
+        us = TIM4->CNT;
+    } while (ms != HAL_GetTick());
+
+    return ms * 1000U + us;
+}
+
+// The wheel runs CAN RX and TX at separate SWI priorities. Sum their
+// counters before dividing so two sub-percent contributions can add up.
+uint8_t SWI_sampleCanUsage(void)
+{
+    const TaskHandle_t rx         = rtos.swiTasks[RTOS_SWI_PRI_0].handle;
+    const TaskHandle_t tx         = rtos.swiTasks[RTOS_SWI_PRI_1].handle;
+    const uint32_t     perPercent = STW_readRuntimeCounter() / 100U;
+
+    if ((rx == NULL) || (tx == NULL) || (perPercent == 0U))
+    {
+        return 0U;
+    }
+
+    const uint32_t usage = (ulTaskGetRunTimeCounter(rx) + ulTaskGetRunTimeCounter(tx)) / perPercent;
+    return (usage <= 100U) ? (uint8_t)usage : 0U;
+}

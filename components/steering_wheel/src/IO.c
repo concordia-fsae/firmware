@@ -21,8 +21,8 @@
 //
 // other includes
 #include "FeatureDefs.h"
+#include "LIB_Types.h"
 #include "ModuleDesc.h"
-#include "Types.h"
 #include "Utility.h"
 
 

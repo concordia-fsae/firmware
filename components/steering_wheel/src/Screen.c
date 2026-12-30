@@ -15,8 +15,8 @@
 #include <string.h>
 
 // other includes
+#include "LIB_Types.h"
 #include "ModuleDesc.h"
-#include "Types.h"
 
 // display includes
 #include "Display/CommonDisplay.h"

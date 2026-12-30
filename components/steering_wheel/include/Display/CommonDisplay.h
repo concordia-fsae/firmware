@@ -15,8 +15,8 @@
 #include "Dots.h"
 
 // other includes
+#include "LIB_Types.h"
 #include "printf.h"
-#include "Types.h"
 #include "Utility.h"
 #include <string.h>
 

@@ -14,12 +14,12 @@
 // other includes
 #include "FreeRTOS.h"
 #include "HW_can.h"
+#include "HW_can.h"
 #include "lib_uds.h"
+#include "LIB_Types.h"
 #include "ModuleDesc.h"
 #include "task.h"
-#include "Types.h"
 #include "Utility.h"
-#include "Yamcan.h"
 
 // system includes
 #include <string.h>

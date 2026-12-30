@@ -25,6 +25,7 @@ compiler_flags = [
     "-DSTM32F1",
     "-DSTM32F103xB",
     "-DUSE_HAL_DRIVER",
+    "-DUSE_FULL_LL_DRIVER",
     "-Wall",
     "-Wextra",
     "-Werror",
@@ -147,7 +148,7 @@ stm32f1_hal(
 cxx_genrule(
     name = "linkscript",
     _cxx_toolchain = TOOLCHAIN,
-    cmd = "set -o pipefail && $(cpp) -P -undef {}".format(" ".join(compiler_flags)) + " ${SRCS} | sed -e '/^#.\\+$/d' > ${OUT}",
+    cmd = "set -o pipefail && $(cpp) -P -undef '-DFEATURE_IS_ENABLED(x)=x' {}".format(" ".join(compiler_flags)) + " ${SRCS} | sed -e '/^#.\\+$/d' > ${OUT}",
     out = "stm32f103c8.ld",
     srcs = ["//embedded/platforms/stm32/f1/f103:stm32f103c8.ld"],
 )
@@ -193,6 +194,7 @@ cxx_binary(
     ],
     header_namespace = "",
     headers = {
+        "YamcanTypes.h": "//tools/yamcan:YamcanTypes.h",
         "EVE.h": "//embedded/libs:lib_FTDI_FT81x[include/EVE.h]",
         "EVE_commands.h": "//embedded/libs:lib_FTDI_FT81x[include/EVE_commands.h]",
         "EVE_target.h": "//embedded/libs:lib_FTDI_FT81x[include/EVE_target.h]",
@@ -210,6 +212,7 @@ cxx_binary(
     deps = [
         ":CMSIS-hal",
         ":hal",
+        "//components/shared/code:headers",
         ":udsServer",
         ":FreeRTOS",
     ],

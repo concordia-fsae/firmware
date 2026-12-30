@@ -50,6 +50,7 @@
 #if defined(__ICCARM__) || defined(__CC_ARM) || defined(__GNUC__)
 # include <stdint.h>
 extern uint32_t SystemCoreClock;
+uint32_t STW_readRuntimeCounter(void);
 #endif
 #define configUSE_PREEMPTION                       (1)
 #define configSUPPORT_STATIC_ALLOCATION            (1)
@@ -139,6 +140,12 @@ extern uint32_t SystemCoreClock;
             for (;;)                  \
             ;                         \
         }
+
+// TIM4 is already configured as the HAL time base.
+#define configGENERATE_RUN_TIME_STATS               1
+#define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS()    ((void)0)
+#define portGET_RUN_TIME_COUNTER_VALUE()            STW_readRuntimeCounter()
+
 
 /* Definitions that map the FreeRTOS port interrupt handlers to their CMSIS
  * standard names. */

@@ -20,3 +20,9 @@ messages:
     lengthBytes: 8
     signals:
       udsPayload:
+
+  rtosCpuUsage:
+    description: Cumulative RTOS task CPU usage
+    id: 0x586
+    sourceBuses: veh
+    template: rtosCpuUsage

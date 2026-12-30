@@ -18,7 +18,7 @@
  *                     P R I V A T E  F U N C T I O N S
  ******************************************************************************/
 
-static bool pack_VEH_STW_switchStatus_10ms(CAN_data_T *message, const int counter)
+static bool pack_VEH_STW_switchStatus_10ms(CAN_data_T *message, const uint8_t counter)
 {
     set_switch0Status(message, VEH, STW, switch0Status);
     set_switch1Status(message, VEH, STW, switch1Status);

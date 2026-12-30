@@ -10,7 +10,7 @@
 
 #include "Colors.h"
 #include "DisplayTypes.h"
-#include "FloatTypes.h"
+#include "LIB_FloatTypes.h"
 
 
 /******************************************************************************

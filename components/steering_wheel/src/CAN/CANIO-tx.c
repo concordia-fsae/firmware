@@ -170,9 +170,17 @@ static void CANIO_tx_init(void)
 }
 
 
+static void CANIO_tx_1Hz_PRD(void)
+{
+    const CAN_data_T usage = { .u64 = SWI_sampleCanUsage() };
+
+    (void)CAN_sendMsgBus0(CAN_TX_PRIO_10HZ, usage, 0x586U, 1U);
+}
+
 const ModuleDesc_S CANIO_tx = {
     .moduleInit        = &CANIO_tx_init,
     .periodic100Hz_CLK = &CANIO_tx_100Hz_PRD,
     .periodic10Hz_CLK  = &CANIO_tx_10Hz_PRD,
+    .periodic1Hz_CLK   = &CANIO_tx_1Hz_PRD,
 };
 

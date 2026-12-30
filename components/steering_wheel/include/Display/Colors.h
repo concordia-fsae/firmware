@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "Types.h"
+#include "LIB_Types.h"
 
 /******************************************************************************
  *                             T Y P E D E F S

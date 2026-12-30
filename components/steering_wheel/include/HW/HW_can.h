@@ -15,7 +15,28 @@ extern "C" {
 
 #include "SystemConfig.h"
 
-#include "Yamcan.h"
+#include "YamcanTypes.h"
+
+typedef enum
+{
+    CAN_RX_FIFO_0,
+    CAN_RX_FIFO_1,
+    CAN_RX_FIFO_COUNT,
+} CAN_RxFifo_E;
+
+typedef enum
+{
+    CAN_TX_MAILBOX_0,
+    CAN_TX_MAILBOX_1,
+    CAN_TX_MAILBOX_2,
+} CAN_TxMailbox_E;
+
+typedef enum
+{
+    CAN_TX_PRIO_1KHZ  = CAN_TX_MAILBOX_0,
+    CAN_TX_PRIO_100HZ = CAN_TX_MAILBOX_1,
+    CAN_TX_PRIO_10HZ  = CAN_TX_MAILBOX_2,
+} CAN_TX_Priorities_E;
 
 
 /******************************************************************************

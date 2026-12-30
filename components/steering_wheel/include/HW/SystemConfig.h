@@ -12,16 +12,13 @@
 #include "stm32f1xx.h"
 
 #include "ErrorHandler.h"
-#include "FloatTypes.h"
 #include "FreeRTOSConfig.h"
+#include "LIB_FloatTypes.h"
 
 
 /******************************************************************************
  *                              D E F I N E S
  ******************************************************************************/
-
-// system altering defines
-#define USE_FULL_LL_DRIVER
 
 // Interrupt priorities, lower number is higher priority
 // tick interrupt is highest priority
