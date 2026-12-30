@@ -1,10 +1,8 @@
 use std::collections::HashSet;
 
 use crate::rust_model_generated::{Bus, Network, RxMessage};
+use crate::rust_routes_generated::ROUTES;
 use crate::yamcan::Message;
-
-#[path = "rust_routes_generated.rs"]
-mod routes;
 
 #[derive(Clone, Copy, Debug)]
 pub enum ForwardPolicy {
@@ -17,7 +15,7 @@ pub struct ForwardRoute {
     pub source_bus: Bus,
     pub dest_bus: Bus,
     pub policy: ForwardPolicy,
-    bridged_ids: &'static [u32],
+    pub(crate) bridged_ids: &'static [u32],
 }
 
 impl ForwardRoute {
@@ -66,7 +64,7 @@ impl Network {
     /// Forwarding routes declared for this generated node.
     pub fn get_routes() -> Routes {
         Routes {
-            routes: routes::ROUTES.to_vec(),
+            routes: ROUTES.to_vec(),
         }
     }
 }

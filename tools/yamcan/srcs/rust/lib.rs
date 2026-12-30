@@ -5,6 +5,7 @@ use std::{fmt, io};
 pub mod forward;
 pub mod rust_faults_generated;
 pub mod rust_model_generated;
+mod rust_routes_generated;
 mod socketcan;
 pub mod store;
 pub mod yamcan;
