@@ -436,7 +436,7 @@ def _carputer_bundle_impl(ctx: AnalysisContext) -> list[Provider]:
     script_lines.append("WantedBy=multi-user.target")
     script_lines.append("EOF")
 
-    script_lines.append('tar -C "$PKG_DIR" -czf "$OUT" .')
+    script_lines.append('COPYFILE_DISABLE=1 tar -C "$PKG_DIR" -czf "$OUT" .')
     script = ctx.actions.write("bundle-carputer.sh", script_lines, is_executable = True)
     ctx.actions.run(
         cmd_args(
@@ -520,7 +520,7 @@ def _carputer_package_impl(ctx: AnalysisContext) -> list[Provider]:
             "$PKG_DIR/bootstrap/ota-agent-drive-stack.service",
         ),
         'chmod 0755 "$PKG_DIR/bootstrap/ota-agent-drive-stack-activate.sh"',
-        'tar -C "$PKG_DIR" -czf "$OUT" .',
+        'COPYFILE_DISABLE=1 tar -C "$PKG_DIR" -czf "$OUT" .',
     ])
 
     script = ctx.actions.write("package.sh", script_lines, is_executable = True)

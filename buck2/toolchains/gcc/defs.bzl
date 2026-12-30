@@ -35,6 +35,7 @@ load(
 )
 load(
     ":releases.bzl",
+    "ARM64_LINUX_TRIPLE",
     "releases",
 )
 
@@ -252,10 +253,13 @@ def _gcc_toolchain_impl(ctx: AnalysisContext) -> list[Provider]:
     target_arch = ctx.attrs.distribution[GccDistributionInfo].target_arch
     target_os = ctx.attrs.distribution[GccDistributionInfo].target_os
     target_abi = ctx.attrs.distribution[GccDistributionInfo].target_abi
-    bin = cmd_args(
-        ctx.attrs.distribution[RunInfo],
-        format = "{}/bin/" + "{}-none-{}-{}-".format(target_arch, target_os, target_abi) if target_os != "none" else "{}/bin/" + "{}-none-{}-".format(target_arch, target_abi),
-    )
+    if (target_arch, target_os, target_abi) == ("aarch64", "linux", "gnu"):
+        triple = ARM64_LINUX_TRIPLE
+    elif target_os == "none":
+        triple = "{}-none-{}".format(target_arch, target_abi)
+    else:
+        triple = "{}-none-{}-{}".format(target_arch, target_os, target_abi)
+    bin = cmd_args(ctx.attrs.distribution[RunInfo], format = "{}/bin/" + triple + "-")
     platform_name = target_arch
     platform_info = CxxPlatformInfo(name = platform_name)
 
