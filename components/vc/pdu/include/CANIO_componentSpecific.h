@@ -105,6 +105,7 @@
 #define tx_tsmsSafetyStatus()                 ((drv_inputAD_getDigitalActiveState(DRV_INPUTAD_TSCHG_MS) == DRV_IO_ACTIVE) ? \
                                                CAN_DIGITALSTATUS_ON: CAN_DIGITALSTATUS_OFF)
 
+#define tx_crashSensorCpuUsage()              (crashSensor_getCpuUsage())
 #define tx_crashSensorState()                 (crashSensor_getStateCAN())
 #define tx_crashSensorAccelMax()              (crashSensor_getMaxAcceleration())
 #define tx_crashSensorAccelTripped()          (crashSensor_getTrippedAcceleration())
