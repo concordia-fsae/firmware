@@ -54,10 +54,42 @@ export_file(
     visibility = ["PUBLIC"],
 )
 
+rust_library(
+    name = "frame",
+    crate = "yamcan_frame",
+    crate_root = "srcs/rust/frame.rs",
+    srcs = ["srcs/rust/frame.rs"],
+    edition = "2024",
+    visibility = ["PUBLIC"],
+)
+
+rust_library(
+    name = "socketcan",
+    crate = "yamcan_socketcan",
+    crate_root = "srcs/rust/socketcan.rs",
+    srcs = ["srcs/rust/socketcan.rs"],
+    edition = "2024",
+    deps = [
+        "//third_party:libc",
+        ":frame",
+    ],
+    target_compatible_with = ["prelude//os/constraints:linux"],
+    visibility = ["PUBLIC"],
+)
+
+configured_alias(
+    name = "frame-host",
+    actual = ":frame[static_pic]",
+    platform = "prelude//platforms:default",
+    visibility = ["//sim/..."],
+)
+
 filegroup(
     name = "rust-runtime-srcs",
     srcs = [
+        "srcs/rust/frame.rs",
         "srcs/rust/lib.rs",
+        "srcs/rust/socketcan.rs",
         "srcs/rust/yamcan.rs",
     ],
     visibility = ["PUBLIC"],

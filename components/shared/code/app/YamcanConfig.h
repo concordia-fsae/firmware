@@ -5,11 +5,14 @@
 
 #pragma once
 
+#include "HW_can.h"
 #include "rtos.h"
 #include "YamcanTypes.h"
 
 // Select when application signals are decoded.
 #define YAMCAN_RX_DECODE_MODE              YAMCAN_RX_DECODE_LAZY
+
+#define YAMCAN_TX_SUBMIT                   HW_CAN_sendMsg
 
 #define YAMCAN_PREEMPT_DISABLE()           RTOS_enterCritical()
 #define YAMCAN_PREEMPT_ENABLE(previous)    RTOS_exitCritical(previous)

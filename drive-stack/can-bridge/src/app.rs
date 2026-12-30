@@ -24,7 +24,6 @@ use crate::{
     Bus, BusBinding, Event, Filters, ForwardRoute, NetworkBus, ProcessedEvent, bus_descriptor,
     configure_yamcan_iface, format_processed_event, format_processed_event_line_protocol,
     forward_route_for_pair, forward_routes_from_bus, open_can_socket, process_event, recv_event,
-    send_can_frame,
 };
 
 #[derive(Parser, Debug)]
@@ -1147,7 +1146,7 @@ fn forward_frame_on_route(
     if !route.forwards_id(id_masked) {
         return;
     }
-    if let Err(e) = send_can_frame(dest_fd, &event.frame) {
+    if let Err(e) = yamcan_socketcan::send_raw_can_frame(dest_fd, &event.frame) {
         let message_name = route
             .forwarded_message_for_id(id_masked)
             .map(|message| message.name)

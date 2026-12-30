@@ -11,20 +11,7 @@ pub union CanData {
     pub u8: [u8; 8],
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct CanFrame {
-    pub can_id: u32,
-    pub can_dlc: u8,
-    pub data: [u8; 8],
-}
-
-impl CanFrame {
-    /// Build the SocketCAN representation of a standard or extended data frame.
-    pub fn data_frame(id: u32, len: u8, data: [u8; 8]) -> Self {
-        const CAN_EFF_FLAG: u32 = 1 << 31;
-        Self { can_id: if id > 0x7ff { id | CAN_EFF_FLAG } else { id }, can_dlc: len, data }
-    }
-}
+pub use yamcan_frame::CanFrame;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ReceivedCanMessage<B: NetworkBus> {
@@ -352,17 +339,19 @@ where
 pub fn maybe_decode<N: NetworkDecoder>(
     binding_opt: Option<&BusBinding<N::Bus>>,
     frame: &CanFrame,
-    id_masked: u32,
     allow_empty_signals: bool,
     ignore_msg_filter: bool,
     msg_filters: &[String],
     sig_filters: &[String],
 ) -> Option<DecodedMessage> {
+    if frame.rtr {
+        return None;
+    }
     let binding = binding_opt?;
     let message = ReceivedCanMessage {
         bus: binding.bus,
-        id: id_masked,
-        len: frame.can_dlc,
+        id: frame.id,
+        len: frame.len,
         data: frame.data,
     };
 

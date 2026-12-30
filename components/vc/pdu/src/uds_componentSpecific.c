@@ -23,7 +23,6 @@
 # include "crashSensor.h"
 # include "FreeRTOS.h"
 # include "HW.h"
-# include "HW_can.h"
 # include "lib_uds.h"
 # include "LIB_app.h"
 # include "ModuleDesc.h"
@@ -38,7 +37,6 @@
  *                              E X T E R N S
  ******************************************************************************/
 
-extern uint16_t isotp_user_send_can(const uint32_t id, const uint8_t data[], const uint8_t len);
 extern uint32_t isotp_user_get_ms(void);
 # if ISO_TP_USER_DEBUG_ENABLED
 extern void     isotp_user_debug(const char* message, ...);
@@ -340,21 +338,6 @@ void uds_cb_DIDRead(uint8_t *payload, uint8_t payloadLengthBytes)
  *                U D S   L I B R A R Y   F U N C T I O N S
  ******************************************************************************/
 // define functions required for isotp library
-
-uint16_t isotp_user_send_can(const uint32_t id, const uint8_t data[], const uint8_t len)
-{
-    CAN_data_T d;
-    bool       sent = false;
-
-    memcpy(&d, data, len);
-
-    if (HW_CAN_sendMsg(CAN_BUS_VEH, d, id, len))
-    {
-        sent = true;
-    }
-    return sent;
-}
-
 
 uint32_t isotp_user_get_ms(void)
 {

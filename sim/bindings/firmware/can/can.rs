@@ -41,11 +41,7 @@ impl RigRuntime<FirmwareBackend> {
         let event = self.latest_can_message(source_node, bus, message_id)?;
         self.interfaces.decode_can_signal(
             bus,
-            &CanPacket {
-                id: event.packet.id,
-                len: event.packet.len,
-                data: event.packet.data,
-            },
+            &event.packet,
             signal_name,
         )
     }
@@ -508,11 +504,12 @@ pub struct CanPacket {
     pub id: u32,
     pub len: u8,
     pub data: [u8; 8],
+    pub rtr: bool,
 }
 
 impl CanPacket {
     pub fn new(id: u32, data: [u8; 8], len: u8) -> Self {
-        Self { id, len, data }
+        Self { id, len, data, rtr: false }
     }
 }
 
@@ -2087,6 +2084,9 @@ macro_rules! rig_yamcan_network {
             packet: &$crate::rig_runtime::CanPacket,
             signal_name: &str,
         ) -> Option<f64> {
+            if packet.rtr {
+                return None;
+            }
             let Some(bus) = rig_bus_from_raw(bus) else {
                 return None;
             };
@@ -2115,6 +2115,7 @@ macro_rules! rig_yamcan_network {
             ) else {
                 return false;
             };
+            packet.rtr = false;
             packet.id = message.id;
             packet.len = message.len;
             true
@@ -2441,11 +2442,7 @@ pub extern "C" fn rig_cluster_latest_can_signal(
         let event = runtime.interfaces.latest_can_message(source_node, bus, message_id)?;
         runtime.interfaces.decode_can_signal(
             bus,
-            &CanPacket {
-                id: event.packet.id,
-                len: event.packet.len,
-                data: event.packet.data,
-            },
+            &event.packet,
             signal_name,
         )
     });

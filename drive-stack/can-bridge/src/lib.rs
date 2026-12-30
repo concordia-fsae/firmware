@@ -11,11 +11,13 @@ use libc::{
     SCM_TIMESTAMPING, SO_TIMESTAMPING, SOCK_RAW, SOF_TIMESTAMPING_RAW_HARDWARE,
     SOF_TIMESTAMPING_RX_HARDWARE, SOF_TIMESTAMPING_RX_SOFTWARE, SOF_TIMESTAMPING_SOFTWARE,
     SOL_SOCKET, bind, c_long, c_void, can_frame, cmsghdr, if_nametoindex, iovec, msghdr, recvmsg,
-    sa_family_t, sockaddr, sockaddr_can, socket, socklen_t, timespec, write,
+    sa_family_t, sockaddr, sockaddr_can, socket, socklen_t, timespec,
 };
 use serde_json::{Map, Value, json};
 
 pub mod app;
+
+pub use yamcan_socketcan::send_can_frame;
 
 pub use yamcan_generated::{
     Bus, BusBinding, BusDescriptor, BusInterfaceType, CanFrame, DecodedMessage, ForwardRoute,
@@ -27,14 +29,14 @@ pub use yamcan_generated::{configure_iface as configure_yamcan_iface, init_stati
 #[derive(Clone, Debug)]
 pub struct Event {
     pub iface: String,
-    pub frame: CanFrame,
+    pub frame: can_frame,
     pub ts_opt: Option<(u64, u32)>,
 }
 
 #[derive(Clone, Debug)]
 pub struct ProcessedEvent {
     pub binding: BusBinding<Bus>,
-    pub frame: CanFrame,
+    pub frame: can_frame,
     pub ts_opt: Option<(u64, u32)>,
     pub id_masked: u32,
     pub bit_length: u32,
@@ -138,18 +140,29 @@ pub fn process_event(
         return None;
     }
 
-    let decoded = if filters.has_decode_filters() {
+    let message = CanFrame {
+        bus: binding.bus as u8,
+        id: id_masked,
+        len: event.frame.can_dlc,
+        rtr: (event.frame.can_id & CAN_RTR_FLAG) != 0,
+        data: event.frame.data,
+    };
+    let decoded = if (event.frame.can_id & CAN_ERR_FLAG) != 0 {
+        if filters.has_decode_filters() {
+            return None;
+        }
+        None
+    } else if filters.has_decode_filters() {
         Some(yamcan_generated::maybe_decode(
             Some(binding),
-            &event.frame,
-            id_masked,
+            &message,
             false,
             false,
             &filters.msg_filters,
             &filters.sig_filters,
         )?)
     } else {
-        yamcan_generated::maybe_decode(Some(binding), &event.frame, id_masked, true, true, &[], &[])
+        yamcan_generated::maybe_decode(Some(binding), &message, true, true, &[], &[])
     };
 
     Some(ProcessedEvent {
@@ -390,7 +403,7 @@ fn decoded_to_measurements_map(decoded: &DecodedMessage) -> Map<String, Value> {
     map
 }
 
-pub fn frame_id_and_bit_length(frame: &CanFrame) -> (u32, u32) {
+pub fn frame_id_and_bit_length(frame: &can_frame) -> (u32, u32) {
     let mut bit_length = 43 + frame.can_dlc as u32 * 8;
     let id_masked = if (frame.can_id & CAN_EFF_FLAG) != 0 {
         bit_length += 29;
@@ -431,11 +444,6 @@ pub fn recv_event(fd: &OwnedFd, iface: &str) -> io::Result<Event> {
         }
 
         let ts_opt = parse_timestamp_from_cmsgs(&msg);
-        let frame = CanFrame {
-            can_id: frame.can_id,
-            can_dlc: frame.can_dlc,
-            data: frame.data,
-        };
         return Ok(Event {
             iface: iface.to_string(),
             frame,
@@ -491,31 +499,6 @@ pub fn open_can_socket(iface: &str) -> io::Result<OwnedFd> {
     }
 
     Ok(fd)
-}
-
-pub fn send_can_frame(fd: &OwnedFd, frame: &CanFrame) -> io::Result<()> {
-    let mut raw_frame: can_frame = unsafe { zeroed() };
-    raw_frame.can_id = frame.can_id;
-    raw_frame.can_dlc = frame.can_dlc;
-    raw_frame.data = frame.data;
-
-    let written = unsafe {
-        write(
-            fd.as_raw_fd(),
-            &raw_frame as *const can_frame as *const c_void,
-            size_of::<can_frame>(),
-        )
-    };
-    if written < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if written as usize != size_of::<can_frame>() {
-        return Err(io::Error::new(
-            io::ErrorKind::WriteZero,
-            "short CAN frame write",
-        ));
-    }
-    Ok(())
 }
 
 fn parse_timestamp_from_cmsgs(msg: &msghdr) -> Option<(u64, u32)> {

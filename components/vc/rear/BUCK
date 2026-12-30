@@ -196,6 +196,7 @@ add_platform_sil_bundle_targets(
             "//components/vc/shared:app/brakeTemp.c",
             "//components/vc/shared:app/shockpot.c",
             "//embedded/libs:isotp-src[isotp.c]",
+            "//components/shared/code:app/CAN/uds_can.c",
             "//embedded/libs/uds:lib_udsServer.c",
         ],
     app_compiler_flags = [
@@ -240,6 +241,7 @@ cxx_library(
     ],
     srcs = [
         "//embedded/libs:isotp-src[isotp.c]",
+        "//components/shared/code:app/CAN/uds_can.c",
         "//embedded/libs/uds:lib_udsServer.c",
     ],
     header_namespace = "",
@@ -247,6 +249,8 @@ cxx_library(
         "lib_uds.h": "//embedded/libs/uds:lib_uds.h",
     },
     deps = [
+        ":hal-f105",
+        ":CMSIS-hal-f105",
         ":network",
         ":build-headers",
         "//components/shared/code:headers",

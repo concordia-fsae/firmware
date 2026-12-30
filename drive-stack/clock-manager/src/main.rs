@@ -158,9 +158,9 @@ fn main() -> Result<()> {
 
     let mut gate = ClockGate::default();
     loop {
-        let (frame, id) = recv_frame(&socket)
+        let frame = recv_frame(&socket, binding.bus as u8)
             .with_context(|| format!("failed reading filtered GPS CAN frame on {}", opts.iface))?;
-        let Some(decoded) = decode_message(&binding, &frame, id) else {
+        let Some(decoded) = decode_message(&binding, &frame) else {
             continue;
         };
 
@@ -214,12 +214,11 @@ fn gps_message_ids() -> Result<Vec<u32>> {
 fn decode_message(
     binding: &yamcan_clock::BusBinding<yamcan_clock::Bus>,
     frame: &yamcan_clock::CanFrame,
-    id: u32,
 ) -> Option<yamcan_clock::AnyMessage> {
     let message = yamcan_clock::ReceivedCanMessage {
         bus: binding.bus,
-        id,
-        len: frame.can_dlc,
+        id: frame.id,
+        len: frame.len,
         data: frame.data,
     };
 
@@ -363,7 +362,7 @@ fn install_can_filters(fd: &OwnedFd, filter_ids: &[u32]) -> io::Result<()> {
     Ok(())
 }
 
-fn recv_frame(fd: &OwnedFd) -> io::Result<(yamcan_clock::CanFrame, u32)> {
+fn recv_frame(fd: &OwnedFd, bus: u8) -> io::Result<yamcan_clock::CanFrame> {
     loop {
         let mut raw: can_frame = unsafe { zeroed() };
         let n = unsafe {
@@ -395,13 +394,6 @@ fn recv_frame(fd: &OwnedFd) -> io::Result<(yamcan_clock::CanFrame, u32)> {
         } else {
             raw.can_id & CAN_SFF_MASK
         };
-        return Ok((
-            yamcan_clock::CanFrame {
-                can_id: raw.can_id,
-                can_dlc: raw.can_dlc,
-                data: raw.data,
-            },
-            id,
-        ));
+        return Ok(yamcan_clock::CanFrame::data_frame(bus, id, raw.can_dlc, raw.data));
     }
 }

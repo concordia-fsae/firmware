@@ -699,7 +699,7 @@ impl DecodedCanMessage for AnyMessage {
 /// DLC and bytes, and can be used independently of the firmware scheduler.
 pub mod tx {
     use super::*;
-    use crate::yamcan::{CanData, CanFrame};
+    use crate::yamcan::CanFrame;
 
 %for bus, messages in tx_bus_messages.items():
   %for msg in messages:
@@ -731,13 +731,11 @@ pub mod tx {
 
         pub fn encode(&self${", counter: u8" if msg["counter"] else ""}) -> CanFrame {
             unsafe extern "C" {
-                fn ${symbol}(${", ".join(ffi + ["message: *mut CanData"])});
+                fn ${symbol}(${", ".join(ffi + ["frame: *mut CanFrame"])});
             }
-            let mut data = CanData { u64: 0 };
-            unsafe {
-                ${symbol}(${", ".join(args + ["&mut data"])});
-                CanFrame::data_frame(Self::ID, Self::DLC, data.u8)
-            }
+            let mut frame = CanFrame::default();
+            unsafe { ${symbol}(${", ".join(args + ["&mut frame"])}); }
+            frame
         }
     }
 

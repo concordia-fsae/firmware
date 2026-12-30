@@ -364,21 +364,25 @@ static void CANRX_${bus.upper()}_store_${msg_name}(CANRX_${bus.upper()}_messages
     %endfor
   %endfor
 
-void CANRX_storeFrame(uint8_t bus, uint32_t id, uint8_t len, const CAN_data_T *m)
+void CANRX_storeFrame(const CAN_frame_S *message)
 {
+    if (message->rtr || message->len > sizeof(message->data))
+    {
+        return;
+    }
   %for bus in node.on_buses:
 <% messages = list(node.rx_messages(bus)) %>\
     %if messages:
-    if (bus == CAN_BUS_${bus.upper()})
+    if (message->bus == CAN_BUS_${bus.upper()})
     {
-        switch (id)
+        switch (message->id)
         {
       %for msg in messages:
 <% index_arg = f", {msg.node_ref.offset}" if msg.node_ref.duplicateNode else "" %>\
             case CAN_${bus.upper()}_${msg.name}_ID:
-                if (len >= ${msg.length_bytes}U && len <= sizeof(*m))
+                if (message->len >= ${msg.length_bytes}U)
                 {
-                    CANRX_${bus.upper()}_store_${msg.rx_name()}(&CANRX_${bus.upper()}_messages, m${index_arg});
+                    CANRX_${bus.upper()}_store_${msg.rx_name()}(&CANRX_${bus.upper()}_messages, &message->data${index_arg});
                 }
                 return;
       %endfor
@@ -391,4 +395,3 @@ void CANRX_storeFrame(uint8_t bus, uint32_t id, uint8_t len, const CAN_data_T *m
 }
 
 %endfor
-

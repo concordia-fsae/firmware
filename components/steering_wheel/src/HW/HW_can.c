@@ -118,26 +118,27 @@ static bool CAN_checkMbFree(CAN_HandleTypeDef *canHandle, CAN_TxMailbox_E mailbo
  * @param msg message data
  * @return exit code
  */
-static HAL_StatusTypeDef CAN_sendMsg(CAN_HandleTypeDef* canHandle, CAN_TxMessage_T msg)
+static HAL_StatusTypeDef CAN_sendMsg(CAN_HandleTypeDef* canHandle, CAN_TxMailbox_E mailbox, CAN_frame_S msg)
 {
     HAL_CAN_StateTypeDef state = canHandle->State;
 
     if ((state == HAL_CAN_STATE_READY) || (state == HAL_CAN_STATE_LISTENING))
     {
         // check that the specified mailbox is free
-        if (CAN_checkMbFree(canHandle, msg.mailbox))
+        if (CAN_checkMbFree(canHandle, mailbox))
         {
             // set CAN ID
-            canHandle->Instance->sTxMailBox[msg.mailbox].TIR  = ((msg.id << CAN_TI0R_STID_Pos) | msg.RTR);
+            canHandle->Instance->sTxMailBox[mailbox].TIR  = (((msg.id <= 0x7ffU) ? msg.id << CAN_TI0R_STID_Pos :
+                                                             (msg.id << CAN_TI0R_EXID_Pos) | CAN_TI0R_IDE) | (msg.rtr ? CAN_TI0R_RTR : 0U));
             // set message length
-            canHandle->Instance->sTxMailBox[msg.mailbox].TDTR = msg.lengthBytes;
+            canHandle->Instance->sTxMailBox[mailbox].TDTR = msg.len;
 
             // set message data
-            canHandle->Instance->sTxMailBox[msg.mailbox].TDHR = msg.data.u32[1];
-            canHandle->Instance->sTxMailBox[msg.mailbox].TDLR = msg.data.u32[0];
+            canHandle->Instance->sTxMailBox[mailbox].TDHR = msg.data.u32[1];
+            canHandle->Instance->sTxMailBox[mailbox].TDLR = msg.data.u32[0];
 
             // request message transmission
-            SET_BIT(canHandle->Instance->sTxMailBox[msg.mailbox].TIR, CAN_TI0R_TXRQ);
+            SET_BIT(canHandle->Instance->sTxMailBox[mailbox].TIR, CAN_TI0R_TXRQ);
 
             // Return function status
             return HAL_OK;
@@ -170,14 +171,9 @@ static HAL_StatusTypeDef CAN_sendMsg(CAN_HandleTypeDef* canHandle, CAN_TxMessage
  */
 bool CAN_sendMsgBus0(CAN_TX_Priorities_E priority, CAN_data_T data, uint16_t id, uint8_t len)
 {
-    CAN_TxMessage_T msg;
+    const CAN_frame_S msg = { .data = data, .id = id, .len = len };
 
-    msg.id          = id;
-    msg.data        = data;
-    msg.mailbox     = (CAN_TxMailbox_E)priority;
-    msg.lengthBytes = len;
-
-    return CAN_sendMsg(&hcan, msg) == HAL_OK;
+    return CAN_sendMsg(&hcan, (CAN_TxMailbox_E)priority, msg) == HAL_OK;
 }
 
 
@@ -231,25 +227,18 @@ bool CAN_getRxMessageBus0(CAN_RxFifo_E rxFifo, CAN_RxMessage_T *rx)
     }
 
     // Get the header
-    rx->IDE              = (CAN_IdentifierLen_E)(CAN_RI0R_IDE & hcan.Instance->sFIFOMailBox[rxFifo].RIR);
-    rx->RTR              = (CAN_RemoteTransmission_E)(CAN_RI0R_RTR & hcan.Instance->sFIFOMailBox[rxFifo].RIR);
+    const uint32_t identifier = hcan.Instance->sFIFOMailBox[rxFifo].RIR;
+    rx->message.bus         = 0U;
+    rx->message.id          = identifier >> ((identifier & CAN_RI0R_IDE) ? CAN_RI0R_EXID_Pos : CAN_RI0R_STID_Pos);
+    rx->message.rtr         = (identifier & CAN_RI0R_RTR) != 0U;
+    rx->message.len         = (CAN_RDT0R_DLC & hcan.Instance->sFIFOMailBox[rxFifo].RDTR) >> CAN_RDT0R_DLC_Pos;
 
-    rx->id               = ((CAN_RI0R_EXID | CAN_RI0R_STID) & hcan.Instance->sFIFOMailBox[rxFifo].RIR) >> CAN_RI0R_EXID_Pos;
-    rx->lengthBytes      = (CAN_RDT0R_DLC & hcan.Instance->sFIFOMailBox[rxFifo].RDTR) >> CAN_RDT0R_DLC_Pos;
-
-    rx->timestamp        = (CAN_RDT0R_TIME & hcan.Instance->sFIFOMailBox[rxFifo].RDTR) >> CAN_RDT0R_TIME_Pos;
-    rx->filterMatchIndex = (CAN_RDT0R_FMI & hcan.Instance->sFIFOMailBox[rxFifo].RDTR) >> CAN_RDT0R_FMI_Pos;
+    rx->timestamp           = (CAN_RDT0R_TIME & hcan.Instance->sFIFOMailBox[rxFifo].RDTR) >> CAN_RDT0R_TIME_Pos;
+    rx->filterMatchIndex    = (CAN_RDT0R_FMI & hcan.Instance->sFIFOMailBox[rxFifo].RDTR) >> CAN_RDT0R_FMI_Pos;
 
     // Get the data
-    rx->data.u64         = hcan.Instance->sFIFOMailBox[rxFifo].RDLR;
-    // aData[0] = (uint8_t)((CAN_RDL0R_DATA0 & hcan.Instance->sFIFOMailBox[RxFifo].RDLR) >> CAN_RDL0R_DATA0_Pos);
-    // aData[1] = (uint8_t)((CAN_RDL0R_DATA1 & hcan.Instance->sFIFOMailBox[RxFifo].RDLR) >> CAN_RDL0R_DATA1_Pos);
-    // aData[2] = (uint8_t)((CAN_RDL0R_DATA2 & hcan.Instance->sFIFOMailBox[RxFifo].RDLR) >> CAN_RDL0R_DATA2_Pos);
-    // aData[3] = (uint8_t)((CAN_RDL0R_DATA3 & hcan.Instance->sFIFOMailBox[RxFifo].RDLR) >> CAN_RDL0R_DATA3_Pos);
-    // aData[4] = (uint8_t)((CAN_RDH0R_DATA4 & hcan.Instance->sFIFOMailBox[RxFifo].RDHR) >> CAN_RDH0R_DATA4_Pos);
-    // aData[5] = (uint8_t)((CAN_RDH0R_DATA5 & hcan.Instance->sFIFOMailBox[RxFifo].RDHR) >> CAN_RDH0R_DATA5_Pos);
-    // aData[6] = (uint8_t)((CAN_RDH0R_DATA6 & hcan.Instance->sFIFOMailBox[RxFifo].RDHR) >> CAN_RDH0R_DATA6_Pos);
-    // aData[7] = (uint8_t)((CAN_RDH0R_DATA7 & hcan.Instance->sFIFOMailBox[RxFifo].RDHR) >> CAN_RDH0R_DATA7_Pos);
+    rx->message.data.u32[0] = hcan.Instance->sFIFOMailBox[rxFifo].RDLR;
+    rx->message.data.u32[1] = hcan.Instance->sFIFOMailBox[rxFifo].RDHR;
 
     // Release the FIFO
     switch (rxFifo)

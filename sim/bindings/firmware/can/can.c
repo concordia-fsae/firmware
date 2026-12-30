@@ -1,4 +1,5 @@
 #include "can.h"
+#include <string.h>
 
 #include "runtime_state.h"
 
@@ -18,22 +19,15 @@ HW_StatusTypeDef_E HW_CAN_stop(CAN_bus_E bus)
     return HW_OK;
 }
 
-HW_StatusTypeDef_E HW_CAN_sendMsgOnPeripheral(CAN_bus_E bus, CAN_TxMessage_T msg)
+bool HW_CAN_sendMsg(const CAN_frame_S *msg)
 {
-    rig_can_packet_S packet = {
-        .id  = msg.id,
-        .len = msg.lengthBytes,
-    };
-
-    packet.data[0] = msg.data.u8[0];
-    packet.data[1] = msg.data.u8[1];
-    packet.data[2] = msg.data.u8[2];
-    packet.data[3] = msg.data.u8[3];
-    packet.data[4] = msg.data.u8[4];
-    packet.data[5] = msg.data.u8[5];
-    packet.data[6] = msg.data.u8[6];
-    packet.data[7] = msg.data.u8[7];
-    return rig_runtime_can_push_tx((uint8_t)bus, &packet) ? HW_OK : HW_ERROR;
+    if ((msg->bus >= CAN_BUS_COUNT) || (msg->id > 0x1fffffffU) || (msg->len > sizeof(msg->data)))
+    {
+        return false;
+    }
+    rig_can_packet_S packet = { .id = msg->id, .len = msg->len, .rtr = msg->rtr };
+    memcpy(packet.data, msg->data.u8, sizeof(packet.data));
+    return rig_runtime_can_push_tx(msg->bus, &packet);
 }
 
 void HW_CAN_activateFifoNotifications(CAN_bus_E bus, CAN_RxFifo_E rxFifo)
@@ -51,19 +45,6 @@ void rig_runtime_can_notify_rx(uint8_t bus)
 #endif
 }
 
-bool HW_CAN_sendMsg(CAN_bus_E bus, CAN_data_T data, uint32_t id, uint8_t len)
-{
-    const CAN_TxMessage_T msg = {
-        .id          = id,
-        .IDE         = CAN_IDENTIFIER_STD,
-        .RTR         = CAN_REMOTE_TRANSMISSION_REQUEST_DATA,
-        .lengthBytes = len,
-        .data        = data,
-    };
-
-    return HW_CAN_sendMsgOnPeripheral(bus, msg) == HW_OK;
-}
-
 bool HW_CAN_getRxMessage(CAN_bus_E bus, CAN_RxFifo_E rxFifo, CAN_RxMessage_T* rx)
 {
     (void)rxFifo;
@@ -73,18 +54,11 @@ bool HW_CAN_getRxMessage(CAN_bus_E bus, CAN_RxFifo_E rxFifo, CAN_RxMessage_T* rx
         return false;
     }
 
-    rx->id               = packet.id;
-    rx->IDE              = CAN_IDENTIFIER_STD;
-    rx->RTR              = CAN_REMOTE_TRANSMISSION_REQUEST_DATA;
-    rx->lengthBytes      = packet.len;
-    rx->data.u8[0]       = packet.data[0];
-    rx->data.u8[1]       = packet.data[1];
-    rx->data.u8[2]       = packet.data[2];
-    rx->data.u8[3]       = packet.data[3];
-    rx->data.u8[4]       = packet.data[4];
-    rx->data.u8[5]       = packet.data[5];
-    rx->data.u8[6]       = packet.data[6];
-    rx->data.u8[7]       = packet.data[7];
+    rx->message.bus      = bus;
+    rx->message.id       = packet.id;
+    rx->message.len      = packet.len;
+    rx->message.rtr      = packet.rtr;
+    memcpy(rx->message.data.u8, packet.data, sizeof(packet.data));
     rx->timestamp        = (uint16_t)(rig_runtime.time_ns / 1000000ULL);
     rx->filterMatchIndex = 0U;
     return true;

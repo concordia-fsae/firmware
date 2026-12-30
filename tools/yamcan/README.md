@@ -5,10 +5,9 @@ reads the YAML network definition, validates buses, nodes, messages, signals,
 discrete values, templates, and forwarding rules, then produces the artifacts
 needed by firmware and host applications.
 
-Yamcan is a code-generation tool, not a CAN transport or runtime. It does not
-schedule messages, own a CAN driver, or implement the simulation dataflow. The
-generated C and Rust code is consumed by the target application; the canonical
-inputs remain under `network/definition/`.
+Firmware uses the generated TX scheduler to track periods, counters and retries.
+The application supplies its clock, when to run the scheduler and the CAN
+transport. The canonical network inputs live under `network/definition/`.
 
 ## Inputs and outputs
 
@@ -72,12 +71,27 @@ layers and consume Yamcan's outputs.
 
 ## Transmitting messages
 
-A generated `CAN_<sender>_<message>_S` in `YamcanNetwork.h` contains the
-application fields of a message and is shared across its transmitting buses. Its `CANTX_<bus>_encode_<message>` function writes a
-complete payload and calculates the configured checksum. Supply the rolling
-counter for messages that define one. Rust exposes the same encoder through
-the generated `tx` module. Its `encode` method returns a SocketCAN data
-frame with the wire ID, extended-ID flag when applicable, DLC and bytes.
+Each `CAN_<sender>_<message>_S` in `YamcanNetwork.h` holds application values.
+`CANTX_<bus>_encode_<message>` encodes them into a `CAN_frame_S` with the
+bus, numeric identifier, DLC, RTR flag, and payload. Supply the rolling counter when the message
+defines one. The encoder calculates the configured checksum. Firmware can
+send the result directly with `HW_CAN_sendMsg(&frame)` or queue a configured injection with
+`CANTX_inject(&frame)`. Injection returns false for a busy slot or a frame that
+does not match the configured bus, ID, DLC, and data-frame format.
+
+In Rust, `tx::<Message>::encode` calls the same encoder and returns a
+`CanFrame`. All generated nodes share this type. Link `//tools/yamcan:socketcan` and pass the frame to
+`yamcan_socketcan::send_can_frame(&fd, &frame)` to send on an open CAN socket.
+STM32 and SocketCAN select extended format for IDs above 0x7ff at submission.
+
+For scheduled firmware sends, define `tx_<signal>()` to supply each value.
+Firmware binds `YAMCAN_TX_SUBMIT` to `HW_CAN_sendMsg` in `YamcanConfig.h`.
+Each tick, CANIO calls `CANTX_step(bus, now_ms)` until it returns false for that bus.
+Each true result means the transport accepted one frame. False means the bus is idle or busy.
+Omit the binding for a target that only uses the stateless encoders.
+The scheduler advances a pending entry when the transport accepts it. A busy
+mailbox retains an injected command and retries a forwarded frame using the
+latest received payload. ISO-TP submits its own frames immediately.
 
 ## Embedded RX decode modes
 
@@ -126,7 +140,7 @@ into a caller-owned `*_values_S` containing the receiver’s subscribed fields.
 Message getters write the last accepted `*_values_S`, including its validation
 fields, and return message health. Include `YamcanRx.h` to use the store getters.
 
-`CANRX_storeFrame(bus, id, len, &data)` updates
+`CANRX_storeFrame(&message)` uses the receiving bus and ID in `CAN_frame_S` to update
 the embedded store, including counter history and freshness. Both paths accept
 classic CAN payloads with at least the defined message length and use the same
 field conversions and checksum calculation.
