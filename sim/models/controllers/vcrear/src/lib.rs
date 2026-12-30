@@ -28,13 +28,6 @@ mod rust_model_generated {
     include!(env!("VCREAR_YAMCAN_MODEL_RS"));
 }
 
-mod rust_decode_generated {
-    #![allow(non_camel_case_types)]
-    #![allow(non_snake_case)]
-    #![allow(non_upper_case_globals)]
-    include!(env!("VCREAR_YAMCAN_DECODE_RS"));
-}
-
 use bindings::drv_outputAD_channelDigital_E::DRV_OUTPUTAD_DIGITAL_LED;
 use rig_runtime::nvm::ControllerNvm;
 use rig_runtime::node_abi::ModelDataPathProvider;
@@ -109,6 +102,5 @@ rig_model_fault_abi!();
 rig_yamcan_network!(
     VCREAR_CAN_NETWORK,
     rust_model_generated,
-    rust_decode_generated,
     yamcan
 );

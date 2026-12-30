@@ -3,14 +3,6 @@ name = "can-bridge"
 version = "0.1.0"
 edition = "2024"
 
-[[bin]]
-name = "can-bridge-veh"
-path = "src/main_veh.rs"
-
-[[bin]]
-name = "can-bridge-body"
-path = "src/main_body.rs"
-
 [dependencies]
 clap = { workspace = true }
 libc = { workspace = true }

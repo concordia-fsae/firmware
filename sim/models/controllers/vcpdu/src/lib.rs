@@ -28,13 +28,6 @@ mod rust_model_generated {
     include!(env!("VCPDU_YAMCAN_MODEL_RS"));
 }
 
-mod rust_decode_generated {
-    #![allow(non_camel_case_types)]
-    #![allow(non_snake_case)]
-    #![allow(non_upper_case_globals)]
-    include!(env!("VCPDU_YAMCAN_DECODE_RS"));
-}
-
 use bindings::drv_inputAD_channelAnalog_E::{
     DRV_INPUTAD_ANALOG_5V_VOLTAGE, DRV_INPUTAD_ANALOG_UVL_BATT,
 };
@@ -128,6 +121,5 @@ pub extern "C" fn vcpdu_sim_get_vn9008_cs_amps_per_volt(channel: i32) -> f32 {
 rig_yamcan_network!(
     VCPDU_CAN_NETWORK,
     rust_model_generated,
-    rust_decode_generated,
     yamcan
 );

@@ -27,13 +27,6 @@ mod rust_model_generated {
     include!(env!("VCFRONT_YAMCAN_MODEL_RS"));
 }
 
-mod rust_decode_generated {
-    #![allow(non_camel_case_types)]
-    #![allow(non_snake_case)]
-    #![allow(non_upper_case_globals)]
-    include!(env!("VCFRONT_YAMCAN_DECODE_RS"));
-}
-
 use bindings::HW_UART_port_E::HW_UART_PORT_GPS;
 use bindings::drv_inputAD_channelAnalog_E::{
     DRV_INPUTAD_ANALOG_APPS_P1, DRV_INPUTAD_ANALOG_APPS_P2, DRV_INPUTAD_ANALOG_BR_PR,
@@ -121,7 +114,6 @@ rig_model_fault_abi!();
 rig_yamcan_network!(
     VCFRONT_CAN_NETWORK,
     rust_model_generated,
-    rust_decode_generated,
     yamcan
 );
 

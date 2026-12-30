@@ -27,13 +27,6 @@ mod rust_model_generated {
     include!(env!("SWS_YAMCAN_MODEL_RS"));
 }
 
-mod rust_decode_generated {
-    #![allow(non_camel_case_types)]
-    #![allow(non_snake_case)]
-    #![allow(non_upper_case_globals)]
-    include!(env!("SWS_YAMCAN_DECODE_RS"));
-}
-
 use bindings::drv_outputAD_channelDigital_E::DRV_OUTPUTAD_DIGITAL_LED;
 use bindings::HW_GPIO_pinmux_E::{
     HW_GPIO_DIN1, HW_GPIO_DIN2, HW_GPIO_DIN3, HW_GPIO_DIN4, HW_GPIO_DIN5, HW_GPIO_DIN6,
@@ -129,4 +122,4 @@ static SWS: Mutex<NodeModel<Sws, RTController>> = Mutex::new(NodeModel::new(
 
 rig_model_abi!(SWS, rig_runtime::node_abi);
 
-rig_yamcan_network!(SWS_CAN_NETWORK, rust_model_generated, rust_decode_generated, yamcan);
+rig_yamcan_network!(SWS_CAN_NETWORK, rust_model_generated, yamcan);

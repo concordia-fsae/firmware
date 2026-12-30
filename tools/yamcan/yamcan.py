@@ -1041,7 +1041,10 @@ def codegen(
         if rust_codegen:
             makos += [
                 ["rust_faults_generated.rs.mako", {"nodes": [can_nodes[node]]}],
-                ["rust_model_generated.rs.mako", {"nodes": [can_nodes[node]]}],
+                [
+                    "rust_model_generated.rs.mako",
+                    {"nodes": [can_nodes[node]], "can_bus_defs": can_bus_defs},
+                ],
                 [
                     "rust_decode_generated.rs.mako",
                     {"nodes": [can_nodes[node]], "can_bus_defs": can_bus_defs},

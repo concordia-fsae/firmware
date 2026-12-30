@@ -21,16 +21,12 @@ TYPE_MAP = {
 }
 
 
-def rust_type_and_convert(signal):
+def rust_type_for(signal):
     if signal.discrete_values:
-        return ("c_int", "val as f64")
+        return "c_int"
     if signal.is_boolean():
-        return ("bool", "if val { 1.0 } else { 0.0 }")
-
-    rust_type = TYPE_MAP.get(signal.datatype.name, "f64")
-    if rust_type == "bool":
-        return (rust_type, "if val { 1.0 } else { 0.0 }")
-    return (rust_type, "val as f64")
+        return "bool"
+    return TYPE_MAP.get(signal.datatype.name, "f64")
 
 
 def sanitize_ident(name):
@@ -83,8 +79,6 @@ tx_bus_messages = OrderedDict()
 codec_bus_messages = OrderedDict()
 frame_decoders = OrderedDict()
 extern_getters = OrderedDict()
-base_wrappers = OrderedDict()
-instance_wrappers = OrderedDict()
 discrete_enums = OrderedDict()
 
 def codec_signal_entries(message):
@@ -98,7 +92,6 @@ def codec_signal_entries(message):
             discrete_enums.setdefault(
                 signal.discrete_values.name,
                 {
-                    "lookup_name": f"yamcan_enum_{signal.discrete_values.name}".lower(),
                     "type_name": enum_type,
                     "values": list(signal.discrete_values.values.items()),
                 },
@@ -174,16 +167,13 @@ for node in nodes:
                 signal_name = signal.name
                 sig_suffix = signal_name.split('_', 1)[1]
                 getter_suffix = signal.name if not duplicate_msg else f"{message.node_ref.name.upper()}_{sig_suffix}"
-                rust_type, convert = rust_type_and_convert(signal)
-                enum_lookup_name = None
+                rust_type = rust_type_for(signal)
 
                 if signal.discrete_values:
-                    enum_lookup_name = f"yamcan_enum_{signal.discrete_values.name}".lower()
                     enum_type = rust_pascal(signal.discrete_values.name)
                     discrete_enums.setdefault(
                         signal.discrete_values.name,
                         {
-                            "lookup_name": enum_lookup_name,
                             "type_name": enum_type,
                             "values": list(signal.discrete_values.values.items()),
                         },
@@ -202,40 +192,16 @@ for node in nodes:
                     },
                 )
 
-                base_wrapper_name = f"yamcan_get_{bus}_{getter_suffix}".lower()
-                base_wrappers.setdefault(
-                    base_wrapper_name,
-                    {
-                        "name": base_wrapper_name,
-                        "getter_symbol": getter_symbol,
-                        "rust_type": rust_type,
-                        "convert": convert,
-                        "duplicate": duplicate_msg,
-                    },
-                )
-
                 field_type = f"Option<{enum_type}>" if enum_type else rust_type
                 if duplicate_msg:
-                    node_id = message.node_ref.offset
-                    getter_name = f"{base_wrapper_name}_{node_id}"
-                    instance_wrappers.setdefault(
-                        getter_name,
-                        {
-                            "name": getter_name,
-                            "base_name": base_wrapper_name,
-                            "node_id": node_id,
-                        },
-                    )
                     sig_display = f"{message.node_ref.alias}_{sig_suffix}"
                     method_source = sig_suffix
                 else:
-                    getter_name = base_wrapper_name
                     sig_display = signal.name
                     method_source = signal.name
 
                 method_name = sanitize_ident(method_source)
                 signal_struct_ident = f"{msg_ident}_{sanitize_ident(sig_display).upper()}_SIGNAL"
-                signal_static_ident = f"{signal_struct_ident}_INSTANCE"
                 if enum_type:
                     signal_kind = "SignalKind::Enum"
                 elif field_type == "bool":
@@ -247,11 +213,11 @@ for node in nodes:
                     {
                         "name": sig_display,
                         "unit": signal.unit.name if signal.unit else "",
-                        "getter_name": getter_name,
+                        "getter": getter_symbol,
+                        "node_id": message.node_ref.offset if duplicate_msg else None,
                         "method_name": method_name,
                         "struct_ident": signal_struct_ident,
-                        "static_ident": signal_static_ident,
-                        "enum_lookup_name": enum_lookup_name,
+                        "variant": rust_pascal(f"{bus}_{msg_display}_{sig_suffix}"),
                         "enum_type": enum_type,
                         "enum_name": signal.discrete_values.name if signal.discrete_values else None,
                         "field_type": field_type,
@@ -260,8 +226,7 @@ for node in nodes:
                     }
                 )
 
-            message_struct_ident = f"{msg_ident}_MESSAGE"
-            any_variant = rust_pascal(f"{bus}_{msg_display}")
+            message_struct_ident = rust_pascal(f"{bus}_{msg_display}")
             decoder = f"CANRX_{bus.upper()}_decodeFrame_{message.name}"
             if any(field["enum_type"] for field in signal_entries):
                 decoder += "_rust"
@@ -271,11 +236,12 @@ for node in nodes:
                     "decoder": decoder,
                     "ident": msg_ident,
                     "name": msg_display,
+                    "sender": message.node_ref.alias,
+                    "fault_message": message.fault_message,
                     "id": message.id,
                     "len": message.length_bytes,
                     "signals": signal_entries,
                     "struct_ident": message_struct_ident,
-                    "any_variant": any_variant,
                 }
             )
             seen_message_idents.add(msg_ident)
@@ -303,7 +269,6 @@ for node in nodes:
                     discrete_enums.setdefault(
                         signal.discrete_values.name,
                         {
-                            "lookup_name": f"yamcan_enum_{signal.discrete_values.name}".lower(),
                             "type_name": enum_type,
                             "values": list(signal.discrete_values.values.items()),
                         },
@@ -320,7 +285,7 @@ for node in nodes:
                     {
                         "name": signal.name,
                         "member": message.rx_name(signal.name),
-                        "field_type": enum_type or rust_type_and_convert(signal)[0],
+                        "field_type": enum_type or rust_type_for(signal),
                         "enum_name": signal.discrete_values.name if signal.discrete_values else None,
                         "enum_type": enum_type,
                         "unit": signal.unit.name if signal.unit else "",
@@ -357,14 +322,12 @@ use core::ffi::c_int;
 use crate::SignalMeasurement;
 use crate::yamcan::{
     FrameDecodeError,
-    DecodedCanMessage,
+    BusDescriptor,
+    BusInterfaceType,
     EnumValueDescriptor,
-    GeneratedCanNetwork,
     MessageDescriptor,
-    MessageMetadata,
     NetworkBus,
-    ReceivedCanMessage,
-    SignalAccessor,
+    RxFrame,
     SignalDescriptor,
     SignalKind,
 };
@@ -458,126 +421,109 @@ impl From<${enum_data["type_name"]}> for i32 {
     }
 }
 
-fn ${enum_data["lookup_name"]}(value: i32) -> Option${"<"}&'static str> {
-    ${enum_data["type_name"]}::from_raw(value).map(${enum_data["type_name"]}::as_str)
-}
 %endfor
 
-%for wrapper in base_wrappers.values():
-fn ${wrapper["name"]}(out: &mut f64${', node_id: u8' if wrapper["duplicate"] else ''}) -> u8 {
-    let mut val: ${wrapper["rust_type"]} = Default::default();
-    let health = unsafe {
-        ${wrapper["getter_symbol"]}(&mut val as *mut ${wrapper["rust_type"]}${', node_id' if wrapper["duplicate"] else ''})
-    };
-    *out = ${wrapper["convert"]};
-    health as u8
-}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SignalId {
+%for bus in bus_order:
+  %for message in bus_messages[bus]:
+    %for signal in message["signals"]:
+    ${signal["variant"]},
+    %endfor
+  %endfor
 %endfor
+}
 
-%for wrapper in instance_wrappers.values():
-fn ${wrapper["name"]}(out: &mut f64) -> u8 {
-    ${wrapper["base_name"]}(out, ${wrapper["node_id"]}u8)
+impl SignalId {
+    pub fn all() -> impl Iterator<Item = Self> {
+        YAMCAN_SIGNALS.iter().map(|descriptor| descriptor.id)
+    }
+
+    pub fn descriptor(self) -> &'static SignalDescriptor<Bus> {
+        &YAMCAN_SIGNALS[self as usize]
+    }
+
+    pub fn name(self) -> &'static str {
+        self.descriptor().signal_name
+    }
+
+    pub fn unit(self) -> Option${"<"}&'static str> {
+        self.descriptor().unit
+    }
 }
-%endfor
 
 %for bus in bus_order:
   %for message in bus_messages[bus]:
     %for signal in message["signals"]:
-pub struct ${signal["struct_ident"]};
+#[derive(Clone, Copy, Debug)]
+pub struct ${signal["struct_ident"]}(pub ${signal["field_type"]});
 
 impl ${signal["struct_ident"]} {
-    const ACCESSOR: SignalAccessor = SignalAccessor {
-        name: "${signal["name"]}",
-        unit: ${'None' if signal["unit"] == '' else 'Some("' + signal["unit"] + '")'},
-        get: ${signal["getter_name"]},
-        enum_name: ${'Some(' + signal["enum_lookup_name"] + ')' if signal["enum_lookup_name"] else 'None'},
-    };
+    pub const NAME: &'static str = "${signal["name"]}";
+    pub const UNIT: Option${"<"}&'static str> = ${'None' if signal["unit"] == '' else 'Some("' + signal["unit"] + '")'};
+    pub const ID: SignalId = SignalId::${signal["variant"]};
 
-    fn read(&self) -> SignalMeasurement {
-        Self::ACCESSOR.read()
+    pub fn from_store() -> Self {
+        let mut raw = Default::default();
+        unsafe { ${signal["getter"]}(&mut raw${', ' + str(signal["node_id"]) + 'u8' if signal["node_id"] is not None else ''}); }
+        Self(${signal["enum_type"] + "::from_raw(raw)" if signal["enum_type"] else "raw"})
     }
-
-    pub fn measurement(&self) -> SignalMeasurement {
-        self.read()
-    }
-
-    pub fn measurement_from(&self, value: ${signal["field_type"]}) -> SignalMeasurement {
-        SignalMeasurement {
-            name: Self::ACCESSOR.name.to_string(),
-            value: ${f'value.map(|v| i32::from(v) as f64).unwrap_or(f64::NAN)' if signal["enum_type"] else 'value as f64'},
-            unit: Self::ACCESSOR.unit.map(str::to_string),
-            label: ${f'value.map(|v| v.as_str().to_string())' if signal["enum_type"] else 'None'},
-        }
-    }
-    %if signal["enum_type"]:
-
-    pub fn value(&self) -> Option<${signal["enum_type"]}> {
-        ${signal["enum_type"]}::from_raw(self.read().value as i32)
-    }
-    %else:
-
-    pub fn value(&self) -> ${signal["field_type"]} {
-        %if signal["field_type"] == "bool":
-        self.read().value != 0.0
-        %else:
-        self.read().value as ${signal["field_type"]}
-        %endif
-    }
-    %endif
 }
 
-pub static ${signal["static_ident"]}: ${signal["struct_ident"]} = ${signal["struct_ident"]};
+impl From<${signal["struct_ident"]}> for SignalMeasurement {
+    fn from(sample: ${signal["struct_ident"]}) -> Self {
+        let id = ${signal["struct_ident"]}::ID;
+        %if signal["enum_type"]:
+        Self::Enum {
+            signal: id,
+            raw: sample.0.map(i32::from),
+            label: sample.0.map(${signal["enum_type"]}::as_str),
+        }
+        %elif signal["field_type"] == "bool":
+        Self::Bool(id, sample.0)
+        %elif signal["field_type"].startswith("u"):
+        Self::U64(id, u64::from(sample.0))
+        %elif signal["field_type"].startswith("i"):
+        Self::I64(id, i64::from(sample.0))
+        %else:
+        Self::F64(id, f64::from(sample.0))
+        %endif
+    }
+}
     %endfor
 
 #[derive(Clone, Debug)]
 pub struct ${message["struct_ident"]} {
-    pub metadata: MessageMetadata<Bus>,
     %for signal in message["signals"]:
     pub ${signal["method_name"]}: ${signal["field_type"]},
     %endfor
 }
 
 impl ${message["struct_ident"]} {
-    const NAME: &'static str = "${message["name"]}";
-    const ID: u32 = ${message["id"]}u32;
+    pub const NAME: &'static str = "${message["name"]}";
+    pub const ID: u32 = ${message["id"]}u32;
     const LEN: u8 = ${message["len"]}u8;
-
-    pub fn measurements(
-        &self,
-        sig_filters: &[String],
-        allow_empty: bool,
-    ) -> Option<Vec<SignalMeasurement>> {
-        let mut out: Vec<SignalMeasurement> = Vec::new();
-        %for signal in message["signals"]:
-        if sig_filters.is_empty()
-            || sig_filters
-                .iter()
-                .any(|pattern| "${signal["name"]}".to_lowercase().contains(pattern))
-        {
-            out.push(${signal["static_ident"]}.measurement_from(self.${signal["method_name"]}));
-        }
-        %endfor
-
-        if out.is_empty() {
-            if allow_empty { Some(Vec::new()) } else { None }
-        } else {
-            Some(out)
-        }
-    }
-
-    pub fn metadata(&self) -> &MessageMetadata<Bus> {
-        &self.metadata
-    }
+    pub const SIGNALS: &'static [SignalId] = &[
     %for signal in message["signals"]:
-    pub fn ${signal["method_name"]}_signal(&self) -> &'static ${signal["struct_ident"]} {
-        &${signal["static_ident"]}
+        SignalId::${signal["variant"]},
+    %endfor
+    ];
+
+    %for signal in message["signals"]:
+    pub fn ${signal["method_name"]}_signal(&self) -> ${signal["struct_ident"]} {
+        ${signal["struct_ident"]}(self.${signal["method_name"]})
     }
     %endfor
 }
 
-impl ${message["struct_ident"]} {
-    pub(crate) fn decode_payload(message: ReceivedCanMessage<Bus>) -> Result<Self, FrameDecodeError> {
-        if message.len < Self::LEN || message.len > 8 {
+impl TryFrom${"<"}&RxFrame> for ${message["struct_ident"]} {
+    type Error = FrameDecodeError;
+
+    fn try_from(message: &RxFrame) -> Result<Self, Self::Error> {
+        if message.remote || message.error || message.bus != Bus::${rust_pascal(bus)} || message.arbitration_id != Self::ID {
+            return Err(FrameDecodeError::MessageType);
+        }
+        if message.dlc < Self::LEN || message.dlc > 8 {
             return Err(FrameDecodeError::Length);
         }
         %if message["signals"]:
@@ -588,16 +534,10 @@ impl ${message["struct_ident"]} {
     fields = message["signals"]
     output_args = "".join(f", &mut values.field{i}" for i in range(len(fields))) if any(f["enum_type"] for f in fields) else (", &mut values" if fields else "")
 %>\
-        if !unsafe { ${message["decoder"]}(message.data.as_ptr(), message.len${output_args}) } {
+        if !unsafe { ${message["decoder"]}(message.data.as_ptr(), message.dlc${output_args}) } {
             return Err(FrameDecodeError::Checksum);
         }
         Ok(Self {
-            metadata: MessageMetadata {
-                bus: message.bus,
-                name: Some(Self::NAME),
-                id: message.id,
-                len: message.len,
-            },
             %for i, signal in enumerate(message["signals"]):
             ${signal["method_name"]}: ${signal["enum_type"] + "::from_raw(values.field" + str(i) + ")" if signal["enum_type"] else "values.field" + str(i)},
             %endfor
@@ -605,26 +545,18 @@ impl ${message["struct_ident"]} {
     }
 }
 
-impl TryFrom<ReceivedCanMessage<Bus>> for ${message["struct_ident"]} {
-    type Error = FrameDecodeError;
-
-    fn try_from(message: ReceivedCanMessage<Bus>) -> Result<Self, Self::Error> {
-        if message.bus != Bus::${rust_pascal(bus)} || message.id != Self::ID {
-            return Err(FrameDecodeError::MessageType);
-        }
-        Self::decode_payload(message)
+impl ${message["struct_ident"]} {
+    pub fn measurements(&self) -> Vec<SignalMeasurement> {
+        let mut out = Vec::new();
+        %for signal in message["signals"]:
+        out.push(self.${signal["method_name"]}_signal().into());
+        %endfor
+        out
     }
 }
+
   %endfor
 %endfor
-
-pub fn message_descriptors() -> &'static [MessageDescriptor<Bus>] {
-    YAMCAN_MESSAGES
-}
-
-pub fn signal_descriptors() -> &'static [SignalDescriptor<Bus>] {
-    YAMCAN_SIGNALS
-}
 
 static YAMCAN_MESSAGES: &[MessageDescriptor<Bus>] = &[
 %for bus in bus_order:
@@ -644,12 +576,13 @@ static YAMCAN_SIGNALS: &[SignalDescriptor<Bus>] = &[
   %for message in bus_messages[bus]:
     %for signal in message["signals"]:
     SignalDescriptor {
+        id: ${signal["struct_ident"]}::ID,
         bus: Bus::${rust_pascal(bus)},
         message_name: "${message["name"]}",
         message_id: ${message["id"]}u32,
-        signal_name: "${signal["name"]}",
+        signal_name: ${signal["struct_ident"]}::NAME,
         fqid: "${bus}/${message["name"]}/${signal["name"]}",
-        unit: ${'None' if signal["unit"] == '' else 'Some("' + signal["unit"] + '")'},
+        unit: ${signal["struct_ident"]}::UNIT,
         kind: ${signal["kind"]},
         enum_name: ${'Some("' + signal["enum_name"] + '")' if signal["enum_name"] else 'None'},
     },
@@ -658,39 +591,116 @@ static YAMCAN_SIGNALS: &[SignalDescriptor<Bus>] = &[
 %endfor
 ];
 
+/// A decoded message configured for this receiving node.
 #[derive(Clone, Debug)]
-pub enum AnyMessage {
-%for bus in bus_order:
-  %for message in bus_messages[bus]:
-    ${message["any_variant"]}(${message["struct_ident"]}),
+pub enum RxMessage {
+%for messages in bus_messages.values():
+  %for msg in messages:
+    ${msg["struct_ident"]}(${msg["struct_ident"]}, RxFrame),
   %endfor
 %endfor
+    Unhandled(RxFrame),
 }
 
-impl DecodedCanMessage for AnyMessage {
-    type Bus = Bus;
-
-    fn metadata(&self) -> &MessageMetadata<Bus> {
+impl RxMessage {
+%for signature in ("frame(&self) -> &RxFrame", "into_frame(self) -> RxFrame"):
+    pub fn ${signature} {
         match self {
-%for bus in bus_order:
-  %for message in bus_messages[bus]:
-            Self::${message["any_variant"]}(message) => message.metadata(),
+%for messages in bus_messages.values():
+  %for msg in messages:
+            Self::${msg["struct_ident"]}(_, frame) => frame,
   %endfor
 %endfor
+            Self::Unhandled(frame) => frame,
         }
     }
 
-    fn measurements(
-        &self,
-        sig_filters: &[String],
-        allow_empty: bool,
-    ) -> Option<Vec<SignalMeasurement>> {
+%endfor
+    pub fn name(&self) -> Option${"<"}&'static str> {
         match self {
-%for bus in bus_order:
-  %for message in bus_messages[bus]:
-            Self::${message["any_variant"]}(message) => message.measurements(sig_filters, allow_empty),
+%for messages in bus_messages.values():
+  %for msg in messages:
+            Self::${msg["struct_ident"]}(..) => Some(${msg["struct_ident"]}::NAME),
   %endfor
 %endfor
+            Self::Unhandled(_) => None,
+        }
+    }
+
+    pub fn sender(&self) -> Option${"<"}&'static str> {
+        match self {
+%for messages in bus_messages.values():
+  %for msg in messages:
+            Self::${msg["struct_ident"]}(..) => Some("${msg["sender"]}"),
+  %endfor
+%endfor
+            Self::Unhandled(_) => None,
+        }
+    }
+
+    /// A fault report returns its active signals, including an empty list when all are clear.
+    pub fn active_faults(&self) -> Option<Vec<SignalMeasurement>> {
+        match self {
+%for messages in bus_messages.values():
+  %for msg in messages:
+    %if msg["fault_message"] and msg["signals"]:
+            Self::${msg["struct_ident"]}(message, _) => {
+                let mut faults = Vec::new();
+      %for signal in msg["signals"]:
+                if message.${signal["method_name"]} == Some(FaultStatus::FAULT) {
+                    faults.push(message.${signal["method_name"]}_signal().into());
+                }
+      %endfor
+                Some(faults)
+            }
+    %elif msg["fault_message"]:
+            Self::${msg["struct_ident"]}(..) => Some(Vec::new()),
+    %endif
+  %endfor
+%endfor
+            _ => None,
+        }
+    }
+
+    pub fn measurements(&self) -> Vec<SignalMeasurement> {
+        match self {
+%for messages in bus_messages.values():
+  %for msg in messages:
+            Self::${msg["struct_ident"]}(message, _) => message.measurements(),
+  %endfor
+%endfor
+            Self::Unhandled(_) => Vec::new(),
+        }
+    }
+}
+
+impl From<RxFrame> for RxMessage {
+    fn from(frame: RxFrame) -> Self {
+        match (frame.bus, frame.arbitration_id) {
+%for bus, messages in bus_messages.items():
+  %for msg in messages:
+            (Bus::${rust_pascal(bus)}, ${msg["struct_ident"]}::ID) =>
+                match ${msg["struct_ident"]}::try_from(&frame) {
+                    Ok(values) => Self::${msg["struct_ident"]}(values, frame),
+                    Err(_) => Self::Unhandled(frame),
+                },
+  %endfor
+%endfor
+            _ => Self::Unhandled(frame),
+        }
+    }
+}
+
+impl Network {
+    /// Signals configured for this frame on the receiving node, before decoding.
+    pub fn signals_for(frame: &RxFrame) -> &'static [SignalId] {
+        match (frame.bus, frame.arbitration_id) {
+%for bus, messages in bus_messages.items():
+  %for msg in messages:
+            (Bus::${rust_pascal(bus)}, ${msg["struct_ident"]}::ID) => ${msg["struct_ident"]}::SIGNALS,
+  %endfor
+%endfor
+            _ => &[],
         }
     }
 }
@@ -777,14 +787,6 @@ pub struct MessageCodecDescriptor {
     pub id: u32,
     pub len: u8,
     pub checksum: Option<ChecksumDescriptor>,
-}
-
-pub fn tx_message_descriptors() -> &'static [MessageDescriptor<Bus>] {
-    YAMCAN_TX_MESSAGES
-}
-
-pub fn tx_signal_descriptors() -> &'static [TxSignalDescriptor] {
-    YAMCAN_TX_SIGNALS
 }
 
 static YAMCAN_TX_MESSAGES: &[MessageDescriptor<Bus>] = &[
@@ -878,10 +880,6 @@ static YAMCAN_ENUM_VALUES: &[EnumValueDescriptor] = &[
 %endfor
 ];
 
-pub fn enum_value_descriptors() -> &'static [EnumValueDescriptor] {
-    YAMCAN_ENUM_VALUES
-}
-
 fn raw_mask(width: u8) -> u64 {
     if width >= 64 { u64::MAX } else { (1u64 << width) - 1u64 }
 }
@@ -941,16 +939,11 @@ pub fn decode_transmitted_signal(
     message_id: u32,
     data: [u8; 8],
     signal_name: &str,
-) -> Option<SignalMeasurement> {
+) -> Option<f64> {
     let desc = YAMCAN_TX_SIGNALS
         .iter()
         .find(|desc| desc.bus == bus && desc.message_id == message_id && desc.signal_name == signal_name)?;
-    Some(SignalMeasurement {
-        name: desc.signal_name.to_string(),
-        value: decode_signal_value(desc, data),
-        unit: desc.unit.map(str::to_string),
-        label: None,
-    })
+    Some(decode_signal_value(desc, data))
 }
 
 pub fn encode_transmitted_signal(
@@ -976,29 +969,43 @@ pub fn encode_transmitted_signal(
     })
 }
 
-pub struct GeneratedCanModel;
+pub struct Network;
 
-impl GeneratedCanNetwork for GeneratedCanModel {
-    type Bus = Bus;
-    type TxSignalDescriptor = TxSignalDescriptor;
-
-    fn message_descriptors() -> &'static [MessageDescriptor<Self::Bus>] {
-        message_descriptors()
+impl Network {
+    pub fn buses() -> &'static [BusDescriptor<Bus>] {
+        YAMCAN_BUSES
     }
 
-    fn signal_descriptors() -> &'static [SignalDescriptor<Self::Bus>] {
-        signal_descriptors()
+    pub fn bus_descriptor_for(bus: Bus) -> Option${"<"}&'static BusDescriptor<Bus>> {
+        Self::buses().iter().find(|descriptor| descriptor.name == bus)
     }
 
-    fn tx_message_descriptors() -> &'static [MessageDescriptor<Self::Bus>] {
-        tx_message_descriptors()
+    pub fn message_descriptors() -> &'static [MessageDescriptor<Bus>] {
+        YAMCAN_MESSAGES
     }
 
-    fn tx_signal_descriptors() -> &'static [Self::TxSignalDescriptor] {
-        tx_signal_descriptors()
+    pub fn signal_descriptors() -> &'static [SignalDescriptor<Bus>] {
+        YAMCAN_SIGNALS
     }
 
-    fn enum_value_descriptors() -> &'static [EnumValueDescriptor] {
-        enum_value_descriptors()
+    pub fn tx_message_descriptors() -> &'static [MessageDescriptor<Bus>] {
+        YAMCAN_TX_MESSAGES
+    }
+
+    pub fn tx_signal_descriptors() -> &'static [TxSignalDescriptor] {
+        YAMCAN_TX_SIGNALS
+    }
+
+    pub fn enum_value_descriptors() -> &'static [EnumValueDescriptor] {
+        YAMCAN_ENUM_VALUES
     }
 }
+
+static YAMCAN_BUSES: &[BusDescriptor<Bus>] = &[
+%for bus in bus_order:
+    BusDescriptor {
+        name: Bus::${rust_pascal(bus)},
+        interface_type: BusInterfaceType::${"Virtual" if can_bus_defs[bus].interface_type == "virtual" else "Physical"},
+    },
+%endfor
+];

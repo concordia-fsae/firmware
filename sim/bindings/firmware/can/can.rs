@@ -1851,7 +1851,7 @@ pub fn encode_signals(
 
 #[macro_export]
 macro_rules! rig_yamcan_network {
-    ($network:ident, $model:ident, $decode:ident, $yamcan:ident) => {
+    ($network:ident, $model:ident, $yamcan:ident) => {
         const $network: $crate::rig_runtime::CanNetwork = $crate::rig_runtime::CanNetwork {
             bus_count: rig_can_bus_count,
             bus_name: rig_can_bus_name,
@@ -1882,13 +1882,13 @@ macro_rules! rig_yamcan_network {
         };
 
         fn rig_bus_from_raw(bus: u8) -> Option<$model::Bus> {
-            <$decode::GeneratedNetwork as $yamcan::NetworkDecoder>::buses()
+            $model::Network::buses()
                 .get(bus as usize)
                 .map(|desc| desc.name)
         }
 
         fn rig_bus_to_raw(bus: $model::Bus) -> Option<u8> {
-            <$decode::GeneratedNetwork as $yamcan::NetworkDecoder>::buses()
+            $model::Network::buses()
                 .iter()
                 .position(|desc| desc.name == bus)
                 .map(|index| index as u8)
@@ -1903,7 +1903,7 @@ macro_rules! rig_yamcan_network {
         }
 
         fn rig_can_bus_count() -> u8 {
-            <$decode::GeneratedNetwork as $yamcan::NetworkDecoder>::buses().len() as u8
+            $model::Network::buses().len() as u8
         }
 
         fn rig_can_bus_name(bus: u8) -> Option<&'static str> {
@@ -1911,13 +1911,13 @@ macro_rules! rig_yamcan_network {
         }
 
         fn rig_can_message_count() -> u32 {
-            $model::message_descriptors().len() as u32
+            $model::Network::message_descriptors().len() as u32
         }
 
         fn rig_can_message_descriptor(
             index: u32,
         ) -> Option<$crate::rig_runtime::CanMessageDescriptor> {
-            let Some(message) = $model::message_descriptors().get(index as usize) else {
+            let Some(message) = $model::Network::message_descriptors().get(index as usize) else {
                 return None;
             };
             let Some(bus) = rig_bus_to_raw(message.bus) else {
@@ -1932,19 +1932,19 @@ macro_rules! rig_yamcan_network {
         }
 
         fn rig_can_message_name(index: u32) -> Option<&'static str> {
-            $model::message_descriptors()
+            $model::Network::message_descriptors()
                 .get(index as usize)
                 .map(|message| message.name)
         }
 
         fn rig_can_tx_message_count() -> u32 {
-            $model::tx_message_descriptors().len() as u32
+            $model::Network::tx_message_descriptors().len() as u32
         }
 
         fn rig_can_tx_message_descriptor(
             index: u32,
         ) -> Option<$crate::rig_runtime::CanMessageDescriptor> {
-            let Some(message) = $model::tx_message_descriptors().get(index as usize) else {
+            let Some(message) = $model::Network::tx_message_descriptors().get(index as usize) else {
                 return None;
             };
             let Some(bus) = rig_bus_to_raw(message.bus) else {
@@ -1959,19 +1959,19 @@ macro_rules! rig_yamcan_network {
         }
 
         fn rig_can_tx_message_name(index: u32) -> Option<&'static str> {
-            $model::tx_message_descriptors()
+            $model::Network::tx_message_descriptors()
                 .get(index as usize)
                 .map(|message| message.name)
         }
 
         fn rig_can_signal_count() -> u32 {
-            $model::signal_descriptors().len() as u32
+            $model::Network::signal_descriptors().len() as u32
         }
 
         fn rig_can_signal_descriptor(
             index: u32,
         ) -> Option<$crate::rig_runtime::CanSignalDescriptor> {
-            let Some(signal) = $model::signal_descriptors().get(index as usize) else {
+            let Some(signal) = $model::Network::signal_descriptors().get(index as usize) else {
                 return None;
             };
             let Some(bus) = rig_bus_to_raw(signal.bus) else {
@@ -1986,37 +1986,37 @@ macro_rules! rig_yamcan_network {
         }
 
         fn rig_can_signal_message_name(index: u32) -> Option<&'static str> {
-            $model::signal_descriptors()
+            $model::Network::signal_descriptors()
                 .get(index as usize)
                 .map(|signal| signal.message_name)
         }
 
         fn rig_can_signal_name(index: u32) -> Option<&'static str> {
-            $model::signal_descriptors()
+            $model::Network::signal_descriptors()
                 .get(index as usize)
                 .map(|signal| signal.signal_name)
         }
 
         fn rig_can_signal_unit(index: u32) -> Option<&'static str> {
-            $model::signal_descriptors()
+            $model::Network::signal_descriptors()
                 .get(index as usize)
                 .map(|signal| signal.unit.unwrap_or(""))
         }
 
         fn rig_can_signal_enum_name(index: u32) -> Option<&'static str> {
-            $model::signal_descriptors()
+            $model::Network::signal_descriptors()
                 .get(index as usize)
                 .map(|signal| signal.enum_name.unwrap_or(""))
         }
 
         fn rig_can_tx_signal_count() -> u32 {
-            $model::tx_signal_descriptors().len() as u32
+            $model::Network::tx_signal_descriptors().len() as u32
         }
 
         fn rig_can_tx_signal_descriptor(
             index: u32,
         ) -> Option<$crate::rig_runtime::CanSignalDescriptor> {
-            let Some(signal) = $model::tx_signal_descriptors().get(index as usize) else {
+            let Some(signal) = $model::Network::tx_signal_descriptors().get(index as usize) else {
                 return None;
             };
             let Some(bus) = rig_bus_to_raw(signal.bus) else {
@@ -2031,50 +2031,50 @@ macro_rules! rig_yamcan_network {
         }
 
         fn rig_can_tx_signal_message_name(index: u32) -> Option<&'static str> {
-            $model::tx_signal_descriptors()
+            $model::Network::tx_signal_descriptors()
                 .get(index as usize)
                 .map(|signal| signal.message_name)
         }
 
         fn rig_can_tx_signal_name(index: u32) -> Option<&'static str> {
-            $model::tx_signal_descriptors()
+            $model::Network::tx_signal_descriptors()
                 .get(index as usize)
                 .map(|signal| signal.signal_name)
         }
 
         fn rig_can_tx_signal_unit(index: u32) -> Option<&'static str> {
-            $model::tx_signal_descriptors()
+            $model::Network::tx_signal_descriptors()
                 .get(index as usize)
                 .map(|signal| signal.unit.unwrap_or(""))
         }
 
         fn rig_can_tx_signal_enum_name(index: u32) -> Option<&'static str> {
-            $model::tx_signal_descriptors()
+            $model::Network::tx_signal_descriptors()
                 .get(index as usize)
                 .map(|signal| signal.enum_name.unwrap_or(""))
         }
 
         fn rig_can_enum_value_count() -> u32 {
-            $model::enum_value_descriptors().len() as u32
+            $model::Network::enum_value_descriptors().len() as u32
         }
 
         fn rig_can_enum_value_descriptor(
             index: u32,
         ) -> Option<$crate::rig_runtime::CanEnumValueDescriptor> {
-            let enum_value = $model::enum_value_descriptors().get(index as usize)?;
+            let enum_value = $model::Network::enum_value_descriptors().get(index as usize)?;
             Some($crate::rig_runtime::CanEnumValueDescriptor {
                 raw: enum_value.raw,
             })
         }
 
         fn rig_can_enum_value_enum_name(index: u32) -> Option<&'static str> {
-            $model::enum_value_descriptors()
+            $model::Network::enum_value_descriptors()
                 .get(index as usize)
                 .map(|enum_value| enum_value.enum_name)
         }
 
         fn rig_can_enum_value_label(index: u32) -> Option<&'static str> {
-            $model::enum_value_descriptors()
+            $model::Network::enum_value_descriptors()
                 .get(index as usize)
                 .map(|enum_value| enum_value.label)
         }
@@ -2092,7 +2092,6 @@ macro_rules! rig_yamcan_network {
             };
 
             $model::decode_transmitted_signal(bus, packet.id, packet.data, signal_name)
-                .map(|measurement| measurement.value)
         }
 
         fn rig_can_encode_signal(
