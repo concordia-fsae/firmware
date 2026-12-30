@@ -69,9 +69,6 @@ yamcan --build --data-dir network/definition --resolved-network ResolvedNetwork.
 yamcan --resolved-network ResolvedNetwork.json --node bmsb --codegen-dir generated/
 ```
 
-The Python reference in `generator/python` exports a comparable JSON snapshot
-with `--build --data-dir network/definition --resolved-network-output PATH`.
-
 ## Repository boundary
 
 Yamcan is reusable within the repository's build graph: it owns network
