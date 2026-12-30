@@ -12,13 +12,15 @@ from codegen import Codegen
 from dbc_emit import render_dbc
 from can_network import ResolvedNetwork
 from network_loader import NetworkLoader
+from network_json import resolved_network_data, write_json
 from rust_codegen import RustCodegen
 
 
-def generate_dbcs(network: ResolvedNetwork, bus: CanBus, output_dir: Path):
-    text = render_dbc(Codegen.dbc_context(bus, network.discrete_values))
+def generate_dbcs(network: ResolvedNetwork, output_dir: Path):
     output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / f"{bus.name}.dbc").write_text(text, encoding="utf-8")
+    for bus in network.buses.values():
+        text = render_dbc(Codegen.dbc_context(bus, network.discrete_values))
+        (output_dir / f"{bus.name}.dbc").write_text(text, encoding="utf-8")
 
 
 def codegen(
@@ -28,10 +30,11 @@ def codegen(
 ):
     for node_name, output_dir in nodes:
         if node_name not in network.nodes:
-            raise Exception(f"Error: Node not defined for node '{node_name}'")
+            raise ValueError(f"Node not defined for node '{node_name}'")
 
         context = Codegen(network, node_name)
-        artifacts = list(CCodegen(context).artifacts(rust_codegen))
+        c_codegen = CCodegen(context)
+        artifacts = list(c_codegen.artifacts(rust_codegen))
         if rust_codegen:
             artifacts.extend(RustCodegen(context).artifacts())
 
@@ -42,6 +45,12 @@ def codegen(
 
 def parse_args() -> Namespace:
     parser = ArgumentParser()
+
+    parser.add_argument(
+        "--resolved-network-output",
+        type=Path,
+        help="Write the ordered, versioned resolved network as JSON.",
+    )
 
     parser.add_argument(
         "--data-dir",
@@ -145,7 +154,7 @@ def parse_args() -> Namespace:
 
     args = parser.parse_args()
 
-    if (args.codegen_dir and not args.node) or (not args.codegen_dir and args.node):
+    if bool(args.codegen_dir) != bool(args.node):
         raise Exception(
             "You must either provide both a node and codegen directory, or neither"
         )
@@ -339,9 +348,17 @@ def main():
     elif args.cache_dir:
         network = ResolvedNetwork.load(args.cache_dir)
     else:
-        if args.manifest or args.output_dir or args.node:
+        if (
+            args.manifest
+            or args.output_dir
+            or args.node
+            or args.resolved_network_output
+        ):
             raise ValueError("Generation requires --build or --cache-dir")
         return
+
+    if args.resolved_network_output:
+        write_json(args.resolved_network_output, resolved_network_data(network))
 
     if args.manifest:
         if not args.filters:
@@ -359,11 +376,15 @@ def main():
         for bus in network.buses.values():
             if (not args.dbc and not args.stats) or args.stats:
                 calculate_bus_load(bus, args.output_dir)
-            if (not args.dbc and not args.stats) or args.dbc:
-                generate_dbcs(network, bus, args.output_dir)
+        if (not args.dbc and not args.stats) or args.dbc:
+            generate_dbcs(network, args.output_dir)
 
-    if args.node:
-        codegen(network, zip(args.node, args.codegen_dir), args.rust_codegen)
+    if args.node and args.codegen_dir:
+        codegen(
+            network,
+            zip(args.node, args.codegen_dir),
+            args.rust_codegen,
+        )
 
 
 if __name__ == "__main__":
