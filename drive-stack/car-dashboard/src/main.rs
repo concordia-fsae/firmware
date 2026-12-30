@@ -3,10 +3,16 @@
 use anyhow::Result;
 use clap::Parser;
 
-use dashboard::{run, Opts};
+use dashboard::Opts;
+use dashboard::runtime::DashboardRuntime;
 
-#[tokio::main]
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
-    run(Opts::parse()).await
+    let opts = Opts::parse();
+    let mut runtime = DashboardRuntime::initialize(opts).await?;
+    let server_result = runtime.wait().await;
+    let shutdown_result = runtime.shutdown().await;
+    server_result?;
+    shutdown_result
 }
